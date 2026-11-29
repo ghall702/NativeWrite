@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NativeWrite PDF engine: PDFium interop, document model, render scheduling, text, annotations.
+       Platform-neutral (tested on Linux with PDFium Linux binaries). Loaded only when a PDF is opened. -->
+  <PropertyGroup>
+    <TargetFramework>$(NwLibTfm)</TargetFramework>
+    <RootNamespace>NativeWrite.Pdf</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8500;CA2014</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NativeWrite.Tests" />
+    <InternalsVisibleTo Include="NativeWrite" />
+    <InternalsVisibleTo Include="NativeWrite.Benchmarks" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NativeWrite.Core\NativeWrite.Core.csproj" />
+  </ItemGroup>
+</Project>

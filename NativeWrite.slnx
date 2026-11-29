@@ -10,6 +10,7 @@
     <Project Path="src/NativeWrite.Core/NativeWrite.Core.csproj" />
     <Project Path="src/NativeWrite.Export/NativeWrite.Export.csproj" />
     <Project Path="src/NativeWrite.Ipc/NativeWrite.Ipc.csproj" />
+    <Project Path="src/NativeWrite.Pdf/NativeWrite.Pdf.csproj" />
     <Project Path="src/NativeWrite.Storage/NativeWrite.Storage.csproj" />
   </Folder>
   <Folder Name="/tests/">

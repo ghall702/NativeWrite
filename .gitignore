@@ -6,3 +6,4 @@ artifacts/
 *.binlog
 TestResults/
 installer/Output/
+native/*/target/
