@@ -21,6 +21,12 @@ public sealed record PageSettings
     public PageMode Mode { get; init; } = PageMode.IndividualPages;
     public ScrollDirection Scroll { get; init; } = ScrollDirection.Vertical;
     public ArgbColor Background { get; init; } = ArgbColor.White;
+    /// <summary>
+    /// False for annotation layers over PDFs and slides: the page set mirrors the source document,
+    /// so writing never adds or grows pages.
+    /// </summary>
+    public bool AutoAddPages { get; init; } = true;
+
     /// <summary>Template given to newly created pages.</summary>
     public string DefaultTemplateId { get; init; } = Templates.TemplateIds.Blank;
 

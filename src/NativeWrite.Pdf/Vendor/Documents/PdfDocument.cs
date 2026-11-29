@@ -343,7 +343,7 @@ public sealed unsafe partial class PdfDocument : IDisposable
     public long EstimatedRetainedBytes => PageCount == 0 ? 0 : Interlocked.Read(ref _pagesLoadedSinceRecycle) * (FileSize / Math.Max(1, PageCount));
 
     /// <summary>True when the PDFium handle can be reopened without losing anything (no in-memory edits).</summary>
-    public bool CanRecycle => _source is FileByteSource && !Undo.CanUndo && !Undo.CanRedo && !IsDirty && !_disposed;
+    public bool CanRecycle => _source is FileByteSource && !Undo.CanUndo && !Undo.CanRedo && !IsDirty && !_disposed && !PinnedInMemory; // NativeWrite: + PinnedInMemory
 
     /// <summary>
     /// Returns PDFium's retained file data to the OS by closing and reopening the document on the same file

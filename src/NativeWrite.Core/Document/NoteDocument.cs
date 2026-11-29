@@ -56,6 +56,21 @@ public sealed class NoteDocument
         return d;
     }
 
+    /// <summary>
+    /// An annotation layer over an external document: one page per source page, each with an
+    /// external background, fixed page set. Not dirty until the user writes.
+    /// </summary>
+    public static NoteDocument CreateAnnotationLayer(string title, IEnumerable<(SizeMm Size, string Key)> pages, ScrollDirection scroll = ScrollDirection.Vertical)
+    {
+        var d = new NoteDocument(Guid.NewGuid(), title)
+        {
+            Settings = PageSettings.Default with { AutoAddPages = false, Scroll = scroll },
+        };
+        foreach (var (size, key) in pages) d._pages.Add(Page.CreateExternal(size, key));
+        if (d._pages.Count == 0) d._pages.Add(d.CreateBlankPage());
+        return d;
+    }
+
     /// <summary>Builds a document from persisted state without marking it dirty.</summary>
     public static NoteDocument Restore(Guid id, string title, DateTime created, DateTime modified,
         PageSettings settings, ViewState view, IEnumerable<Page> pages, Guid? folderId)
@@ -168,6 +183,17 @@ public sealed class NoteDocument
     {
         ModifiedUtc = DateTime.UtcNow;
         Changed?.Invoke(change);
+    }
+
+    /// <summary>
+    /// Loads strokes that already exist in the source document (e.g. NativeWrite ink saved in a PDF)
+    /// into a page without making the document dirty or adding an undo step.
+    /// </summary>
+    public void LoadExistingStrokes(Page page, IEnumerable<Stroke> strokes)
+    {
+        page.Strokes = page.Strokes.AddRange(strokes);
+        page.Touch();
+        Changed?.Invoke(new DocumentChange(ChangeKind.Content, page));
     }
 
     // ---- Persistence support ---------------------------------------------------------------

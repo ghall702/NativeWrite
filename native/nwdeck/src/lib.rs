@@ -197,11 +197,61 @@ pub unsafe extern "C" fn nwdeck_set_tool(h: *mut Handle, tool_json: *const c_cha
         let (Some(h), tool) = (unsafe { handle(h) }, unsafe { str_arg(tool_json) }) else { return false };
         match serde_json::from_str(tool) {
             Ok(t) => {
-                h.session.tool.kind = t;
+                h.session.set_tool(t);
                 true
             }
             Err(_) => false,
         }
+    })
+}
+
+/// Permanently inserts handwriting into slide `slide` as DeckCraft ink shapes (saved to PPTX as
+/// ink). `strokes_json`: `[{"mode":"pen"|"highlighter","color":[r,g,b,a],"width":pt,"points":[[x,y,p],…]}]`
+/// in slide points; `p` < 0 means no pressure. The previous tool is restored afterwards.
+/// Returns `{"ok":true,"result":{"strokes":n}}`.
+///
+/// # Safety
+/// Pointers must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nwdeck_commit_ink(h: *mut Handle, slide: u32, strokes_json: *const c_char) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        // SAFETY: forwarded caller guarantees.
+        let (Some(h), js) = (unsafe { handle(h) }, unsafe { str_arg(strokes_json) }) else { return std::ptr::null_mut() };
+        let strokes: Value = serde_json::from_str(js).unwrap_or(json!([]));
+        let Some(list) = strokes.as_array() else { return result_json(Err(deckcraft_engine::EngineError::Other("strokes must be an array".into()))) };
+        if let Err(e) = h.session.execute("slide.go", &json!({ "index": slide })) {
+            return result_json(Err(e));
+        }
+        let previous = h.session.tool.kind.clone();
+        let mut n = 0;
+        for st in list {
+            let c = st["color"].as_array().cloned().unwrap_or_default();
+            let ch = |i: usize, d: u64| c.get(i).and_then(Value::as_u64).unwrap_or(d).min(255) as u8;
+            let color = deckcraft_engine::model::Rgba { r: ch(0, 0), g: ch(1, 0), b: ch(2, 0), a: ch(3, 255) };
+            let mode = st["mode"].as_str().unwrap_or("pen").to_string();
+            let width = st["width"].as_f64().unwrap_or(2.0).clamp(0.25, 100.0);
+            h.session.set_tool(deckcraft_engine::ToolKind::Ink { mode, color, width });
+            let pts: Vec<(f64, f64, f32)> = st["points"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?, p.get(2).and_then(Value::as_f64).unwrap_or(-1.0) as f32)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if pts.is_empty() {
+                continue;
+            }
+            let ev = |kind, (x, y, p): (f64, f64, f32)| PointerEvent { kind, x, y, mods: Mods::default(), tol: 3.0, pressure: (p >= 0.0).then_some(p) };
+            let _ = h.session.pointer(ev(PointerKind::Down, pts[0]));
+            for &p in &pts[1..] {
+                let _ = h.session.pointer(ev(PointerKind::Drag, p));
+            }
+            let _ = h.session.pointer(ev(PointerKind::Up, *pts.last().unwrap_or(&pts[0])));
+            n += 1;
+        }
+        h.session.set_tool(previous);
+        result_json(Ok(json!({ "strokes": n })))
     })
 }
 
@@ -250,6 +300,7 @@ fn state_json(s: &Session) -> Value {
         "missingFonts": st.missing_fonts,
         "hidden": doc.slides.iter().map(|sl| sl.hidden).collect::<Vec<_>>(),
         "slideKeys": doc.slides.iter().map(|sl| Arc::as_ptr(sl) as usize as u64).collect::<Vec<_>>(),
+        "slideIds": doc.slides.iter().map(|sl| sl.id.0).collect::<Vec<_>>(),
     })
 }
 

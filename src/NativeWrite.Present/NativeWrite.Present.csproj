@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NativeWrite Presenter: DeckCraft engine wrapper (nwdeck C ABI), slide annotation layers,
+       presentation-provider selection. Loaded only when a presentation is opened. -->
+  <PropertyGroup>
+    <TargetFramework>$(NwLibTfm)</TargetFramework>
+    <RootNamespace>NativeWrite.Present</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NativeWrite.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NativeWrite.Core\NativeWrite.Core.csproj" />
+    <ProjectReference Include="..\NativeWrite.Export\NativeWrite.Export.csproj" />
+  </ItemGroup>
+</Project>

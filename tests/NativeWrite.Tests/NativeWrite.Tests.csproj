@@ -8,12 +8,21 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="bblanchon.PDFium.Linux" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\NativeWrite.Core\NativeWrite.Core.csproj" />
     <ProjectReference Include="..\..\src\NativeWrite.Storage\NativeWrite.Storage.csproj" />
     <ProjectReference Include="..\..\src\NativeWrite.Export\NativeWrite.Export.csproj" />
     <ProjectReference Include="..\..\src\NativeWrite.Ipc\NativeWrite.Ipc.csproj" />
+    <ProjectReference Include="..\..\src\NativeWrite.Pdf\NativeWrite.Pdf.csproj" />
+    <ProjectReference Include="..\..\src\NativeWrite.Present\NativeWrite.Present.csproj" />
   </ItemGroup>
   <ItemGroup><Using Include="Xunit" /></ItemGroup>
+  <!-- The integrated presentation engine (native/nwdeck, built with cargo before the tests). -->
+  <ItemGroup>
+    <None Include="..\..\native\nwdeck\target\release\libnwdeck.so" Condition="Exists('..\..\native\nwdeck\target\release\libnwdeck.so')" Link="libnwdeck.so" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\native\nwdeck\target\release\nwdeck.dll" Condition="Exists('..\..\native\nwdeck\target\release\nwdeck.dll')" Link="nwdeck.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -159,3 +159,23 @@ fn hostile_inputs_do_not_crash() {
     assert_eq!(unsafe { nwdeck_show_frame(s.0, 0.0, 2, 2, 0, buf.as_mut_ptr(), buf.len()) }, -1);
     unsafe { nwdeck_session_free(std::ptr::null_mut()) };
 }
+
+#[test]
+fn annotations_commit_into_pptx_as_ink() {
+    let s = S(nwdeck_session_new());
+    ok(&s, "file.new", "{}");
+    ok(&s, "slide.new", r#"{"layout":"blank"}"#);
+    let strokes = CString::new(r#"[{"mode":"pen","color":[200,30,30,255],"width":3,"points":[[100,100,0.2],[150,120,0.9],[200,110,0.5]]},
+                                  {"mode":"highlighter","color":[255,220,0,128],"width":12,"points":[[100,200,-1],[300,200,-1]]}]"#).unwrap();
+    let r = take(unsafe { nwdeck_commit_ink(s.0, 1, strokes.as_ptr()) });
+    assert_eq!(r["result"]["strokes"], 2, "{r}");
+    let dir = std::env::temp_dir().join(format!("nwdeck-ink-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inked.pptx").to_string_lossy().replace('\\', "\\\\");
+    ok(&s, "file.saveAs", &format!(r#"{{"path":"{path}"}}"#));
+    let t = S(nwdeck_session_new());
+    ok(&t, "file.open", &format!(r#"{{"path":"{path}"}}"#));
+    ok(&t, "slide.go", r#"{"index":1}"#);
+    let inspect = ok(&t, "slide.inspect", "{}").to_string();
+    assert!(inspect.to_lowercase().contains("ink"), "ink survives the PPTX round trip: {inspect:.400}");
+}

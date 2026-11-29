@@ -26,6 +26,13 @@ public sealed class Page
     public string TemplateId { get; internal set; }
     public ImmutableList<Stroke> Strokes { get; internal set; } = ImmutableList<Stroke>.Empty;
     public ImmutableList<ImageObject> Images { get; internal set; } = ImmutableList<ImageObject>.Empty;
+    /// <summary>
+    /// When set, the page's background is drawn by an external renderer (a PDF page, a slide)
+    /// instead of paper and template. The key identifies the source page, e.g. "pdf:3" or "slide:7".
+    /// Ink on such pages is an annotation layer in page-relative millimetres.
+    /// </summary>
+    public string? ExternalBackground { get; init; }
+
     /// <summary>Optional page-specific background (null = use document background).</summary>
     public ArgbColor? BackgroundOverride { get; internal set; }
 
@@ -60,12 +67,17 @@ public sealed class Page
         return p;
     }
 
+    /// <summary>Creates an annotation page over an externally rendered background.</summary>
+    public static Page CreateExternal(SizeMm size, string backgroundKey, Guid? id = null) =>
+        new(id ?? Guid.NewGuid(), size, Templates.TemplateIds.Blank) { ExternalBackground = backgroundKey };
+
     /// <summary>Creates a page that adopts persisted content (used by storage).</summary>
     public static Page Restore(Guid id, SizeMm size, string templateId, ArgbColor? background,
-        IEnumerable<Stroke> strokes, IEnumerable<ImageObject> images, long revision = 0)
+        IEnumerable<Stroke> strokes, IEnumerable<ImageObject> images, long revision = 0, string? externalBackground = null)
     {
         var p = new Page(id, size, templateId)
         {
+            ExternalBackground = externalBackground,
             BackgroundOverride = background,
             Strokes = strokes.ToImmutableList(),
             Images = images.ToImmutableList(),
