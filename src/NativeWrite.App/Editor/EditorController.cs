@@ -535,10 +535,11 @@ public sealed class EditorController : IInputSink
     public void Hover(Vector2? position, bool eraser)
     {
         if (_hover == position && _hoverEraser == eraser) return;
-        bool showCursor = (eraser || ActiveTool == ToolKind.AreaEraser) || _hover is not null;
+        bool before = _hover is not null && (_hoverEraser || ActiveTool == ToolKind.AreaEraser);
+        bool after = position is not null && (eraser || ActiveTool == ToolKind.AreaEraser);
         _hover = position;
         _hoverEraser = eraser;
-        if (showCursor) Surface.InvalidateWet();
+        if (before || after) Surface.InvalidateWet(); // only redraw when an eraser cursor is involved
     }
 
     public bool HasSelection => _selection is not null;

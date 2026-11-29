@@ -142,6 +142,9 @@ public sealed class EditorView : Grid
         bool bottom = _teaching || (Prefs.ToolbarPlacement ?? profile.Toolbar) == ToolbarPlacement.Bottom;
         _toolbar = new EditorToolbar(this, profile, Prefs.ToolbarScale, bottom, Prefs.Handedness == Handedness.Left);
 
+        // Re-parenting: an element can only have one parent.
+        if (_canvas.Parent is Panel oldCanvasParent) oldCanvasParent.Children.Remove(_canvas);
+        if (_pageIndicator.Parent is Panel oldIndicatorParent) oldIndicatorParent.Children.Remove(_pageIndicator);
         var canvasArea = new Grid();
         canvasArea.Children.Add(_canvas);
         canvasArea.Children.Add(_pageIndicator);

@@ -107,6 +107,7 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
         if (_lastFrameMs > 0 && now - _lastFrameMs < 100) PerfStats.FrameMs.Add(now - _lastFrameMs);
         _lastFrameMs = now;
 
+        if (_wetChain is null) CreateWetChain();
         _renderer.Draw(args.DrawingSession, sender.Device, RasterScale);
         if (_renderer.NeedsAnotherFrame) sender.Invalidate();
         if (_firstFrame)
@@ -116,12 +117,13 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
             Services.Log.Info($"First document frame after {PerfStats.StartupToFirstFrameMs:0} ms");
         }
         // Hand-off: committed strokes leave the wet layer only after the dry layer has them.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Controller.DryFramePresented);
+        if (!_renderer.NeedsAnotherFrame)
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Controller.DryFramePresented);
     }
 
     private void CreateWetChain()
     {
-        if (ActualWidth < 1 || ActualHeight < 1 || !_dry.ReadyToDraw && _dry.Device is null) return;
+        if (ActualWidth < 1 || ActualHeight < 1 || _dry.Device is null) return;
         var device = _dry.Device;
         _wetChain?.Dispose();
         _wetChain = new CanvasSwapChain(device, (float)ActualWidth, (float)ActualHeight, 96f * RasterScale,
