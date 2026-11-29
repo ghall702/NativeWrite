@@ -38,6 +38,27 @@ public sealed class PdfSession : IDisposable
         var pages = doc.Pages.Select(p => (SizeOf(p), BackgroundKey(p.Key)));
         Layer = NoteDocument.CreateAnnotationLayer(doc.DisplayName, pages);
         Layer.TakeSnapshot(); // freshly opened: nothing to save yet
+        _savedInk = InkSignature();
+    }
+
+    private long _savedInk;
+
+    /// <summary>Identity of the current ink (stroke ids per page); view-setting changes don't count.</summary>
+    private long InkSignature()
+    {
+        long h = 0;
+        for (int i = 0; i < Layer.Pages.Count; i++)
+            foreach (var s in Layer.Pages[i].Strokes) h += StrokeHash(s, Layer.Pages[i]);
+        return h;
+    }
+
+    private static long StrokeHash(Stroke s, Page p) => (long)s.Id.GetHashCode() * 2654435761L ^ p.Id.GetHashCode();
+
+    /// <summary>Puts ink that was already saved in the PDF into the layer without counting it as a change. UI thread.</summary>
+    public void AdoptStoredInk(Page page, IReadOnlyList<Stroke> strokes)
+    {
+        Layer.LoadExistingStrokes(page, strokes);
+        foreach (var s in strokes) _savedInk += StrokeHash(s, page);
     }
 
     public PdfDocument Document { get; }
@@ -45,7 +66,7 @@ public sealed class PdfSession : IDisposable
     public NoteDocument Layer { get; }
     public string? Path => Document.FilePath;
     public string Title => Document.DisplayName;
-    public bool HasUnsavedChanges => Layer.IsDirty || Document.IsDirty;
+    public bool HasUnsavedChanges => InkSignature() != _savedInk || Document.IsDirty;
     public TimeSpan OpenTime { get; private set; }
 
     public static string BackgroundKey(long pageKey) => $"pdf:{pageKey}";
@@ -196,7 +217,7 @@ public sealed class PdfSession : IDisposable
             // Lift the ink back into the layer's ownership (the document in memory stays ink-free).
             foreach (var i in written) InkAnnotationStore.Detach(Document, i);
         }
-        if (becomeDocumentPath) Layer.TakeSnapshot();
+        if (becomeDocumentPath) { Layer.TakeSnapshot(); _savedInk = InkSignature(); }
     }
 
     private List<int> WriteInk()

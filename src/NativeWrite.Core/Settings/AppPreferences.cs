@@ -7,6 +7,9 @@ using NativeWrite.Core.Profiles;
 
 namespace NativeWrite.Core.Settings;
 
+public sealed record DocumentViewMemory(string Path, int PageIndex, float Zoom, float OffsetX, float OffsetY);
+public sealed record RecentDocument(string Path, DocumentKind Kind, DateTime OpenedUtc);
+
 public sealed record ToolState(ArgbColor Color, float WidthMm, float Opacity);
 
 public enum ScreenshotDestination { NewNote = 0, CurrentNote = 1 }
@@ -61,6 +64,36 @@ public sealed class AppPreferences
     public bool ShowPerformanceOverlay { get; set; }
 
     public string? LastOpenNotePath { get; set; }
+
+    /// <summary>Show the handwriting toolbar when opening PDFs (pen writes either way).</summary>
+    public bool PdfToolbarVisible { get; set; } = true;
+    /// <summary>Last page/zoom per external document (PDF, presentation), most recent first.</summary>
+    public List<DocumentViewMemory> DocumentViews { get; set; } = new();
+    /// <summary>Recently opened documents of every kind, most recent first.</summary>
+    public List<RecentDocument> RecentDocuments { get; set; } = new();
+    /// <summary>Preferred slide-show engine; null = automatic (PowerPoint when available).</summary>
+    public string? PreferredPresentationEngine { get; set; }
+    public bool PresenterViewOnSecondDisplay { get; set; } = true;
+    /// <summary>Slide-show toolbar at the bottom (true) or top.</summary>
+    public bool ShowToolbarAtBottom { get; set; } = true;
+
+    public void RememberView(string path, ViewState view)
+    {
+        DocumentViews.RemoveAll(v => string.Equals(v.Path, path, StringComparison.OrdinalIgnoreCase));
+        DocumentViews.Insert(0, new DocumentViewMemory(path, view.PageIndex, view.Zoom, view.OffsetX, view.OffsetY));
+        if (DocumentViews.Count > 200) DocumentViews.RemoveRange(200, DocumentViews.Count - 200);
+    }
+
+    public ViewState? RecallView(string path) =>
+        DocumentViews.FirstOrDefault(v => string.Equals(v.Path, path, StringComparison.OrdinalIgnoreCase)) is { } m
+            ? new ViewState(m.PageIndex, m.Zoom, m.OffsetX, m.OffsetY) : null;
+
+    public void TouchRecent(string path, DocumentKind kind)
+    {
+        RecentDocuments.RemoveAll(r => string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));
+        RecentDocuments.Insert(0, new RecentDocument(path, kind, DateTime.UtcNow));
+        if (RecentDocuments.Count > 50) RecentDocuments.RemoveRange(50, RecentDocuments.Count - 50);
+    }
     public bool CleanShutdown { get; set; } = true;
 
     public static Dictionary<ToolKind, ToolState> DefaultTools() => new()

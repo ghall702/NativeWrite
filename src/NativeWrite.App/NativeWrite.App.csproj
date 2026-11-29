@@ -40,12 +40,16 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
     <PackageReference Include="Microsoft.Graphics.Win2D" />
+    <!-- PDFium (BSD-3-Clause) native binaries for win-x64 / win-arm64. -->
+    <PackageReference Include="bblanchon.PDFium.Win32" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\NativeWrite.Core\NativeWrite.Core.csproj" />
     <ProjectReference Include="..\NativeWrite.Storage\NativeWrite.Storage.csproj" />
     <ProjectReference Include="..\NativeWrite.Export\NativeWrite.Export.csproj" />
     <ProjectReference Include="..\NativeWrite.Ipc\NativeWrite.Ipc.csproj" />
+    <ProjectReference Include="..\NativeWrite.Pdf\NativeWrite.Pdf.csproj" />
+    <ProjectReference Include="..\NativeWrite.Present\NativeWrite.Present.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />

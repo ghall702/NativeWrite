@@ -16,12 +16,21 @@ namespace NativeWrite.App.Rendering;
 internal static class PagePainter
 {
     public static void Paint(CanvasDrawingSession ds, CanvasDevice device, Page page, PageSettings settings,
-        ImageCache? images, float pixelsPerMm, RectF? visibleMm = null, ISet<Guid>? hiddenStrokes = null, ISet<Guid>? hiddenImages = null)
+        ImageCache? images, float pixelsPerMm, RectF? visibleMm = null, ISet<Guid>? hiddenStrokes = null, ISet<Guid>? hiddenImages = null,
+        IPageBackgroundProvider? backgrounds = null, bool inkOnly = false)
     {
-        var paper = page.BackgroundOverride ?? settings.Background;
-        var template = TemplateRegistry.Get(page.TemplateId);
-        ds.FillRectangle(0, 0, page.Size.Width, page.Size.Height, paper.ToColor());
-        template.Render(new Win2DTemplateCanvas(ds, pixelsPerMm), page.Size, paper);
+        if (inkOnly) { }
+        else if (page.ExternalBackground is not null && backgrounds is not null)
+        {
+            backgrounds.Draw(ds, device, page, pixelsPerMm, visibleMm);
+        }
+        else
+        {
+            var paper = page.BackgroundOverride ?? settings.Background;
+            var template = TemplateRegistry.Get(page.TemplateId);
+            ds.FillRectangle(0, 0, page.Size.Width, page.Size.Height, paper.ToColor());
+            template.Render(new Win2DTemplateCanvas(ds, pixelsPerMm), page.Size, paper);
+        }
 
         foreach (var img in page.Images)
         {

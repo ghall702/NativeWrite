@@ -15,7 +15,8 @@ namespace NativeWrite.App.Editor;
 /// </summary>
 public sealed class EditorToolbar : Grid
 {
-    private readonly EditorView _view;
+    private readonly IInkToolHost _view;
+    private readonly IReadOnlyList<ToolbarAction> _extras;
     private readonly DeviceProfile _profile;
     private readonly double _btn, _icon;
     private readonly Dictionary<ToolKind, ToolButton> _toolButtons = new();
@@ -23,9 +24,10 @@ public sealed class EditorToolbar : Grid
     private readonly List<WidthSample> _widths = new();
     private ToolButton? _undo, _redo;
 
-    public EditorToolbar(EditorView view, DeviceProfile profile, double scale, bool bottom, bool leftHanded)
+    public EditorToolbar(IInkToolHost view, DeviceProfile profile, double scale, bool bottom, bool leftHanded, IReadOnlyList<ToolbarAction> extras)
     {
         _view = view;
+        _extras = extras;
         _profile = profile;
         _btn = profile.ToolbarButtonSize * scale;
         _icon = profile.ToolbarIconSize * scale;
@@ -46,6 +48,7 @@ public sealed class EditorToolbar : Grid
             Separator(),
             ExtraGroup(),
         };
+        if (_extras.Count == 0) groups.RemoveRange(groups.Count - 2, 2);
         if (bottom && leftHanded) groups.Reverse(); // keep undo/redo nearest the free hand
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -133,30 +136,12 @@ public sealed class EditorToolbar : Grid
     private UIElement ExtraGroup()
     {
         var row = Row();
-        if (_profile.ShowQuickPageButton)
+        foreach (var x in _extras)
         {
-            var add = new ToolButton(Glyphs.Add, "Add page", _btn, _icon);
-            add.Click += (_, _) => _view.Controller.AddPage();
-            row.Children.Add(add);
+            var b = x.Icon is null ? new ToolButton(x.Glyph, x.Name, _btn, _icon) : new ToolButton(x.Icon, x.Name, _btn);
+            b.Click += (_, _) => x.Invoke(b);
+            row.Children.Add(b);
         }
-        var img = new ToolButton(Glyphs.Picture, "Insert image", _btn, _icon);
-        img.Click += async (_, _) => await _view.InsertImageFromFileAsync();
-        row.Children.Add(img);
-        if (_profile.ShowCaptureButton)
-        {
-            var cap = new ToolButton(Glyphs.Camera, "Capture screen", _btn, _icon);
-            cap.Click += (_, _) => _view.RequestScreenCapture();
-            row.Children.Add(cap);
-        }
-        var style = new ToolButton(Glyphs.Style, "Note style", _btn, _icon);
-        style.Click += (_, _) => _view.ShowNoteStyle(style);
-        row.Children.Add(style);
-        var settings = new ToolButton(Glyphs.Page, "Page settings", _btn, _icon);
-        settings.Click += (_, _) => _view.ShowPageSettings(settings);
-        row.Children.Add(settings);
-        var more = new ToolButton(Glyphs.More, "More tools", _btn, _icon);
-        more.Click += (_, _) => _view.ShowToolbarOverflow(more);
-        row.Children.Add(more);
         return row;
     }
 

@@ -11,10 +11,10 @@ internal static class ExportService
         var doc = view.Controller.Doc;
         var path = await Pickers.PickSaveAsync(view.Shell.Hwnd, doc.Title, "PDF document", ".pdf");
         if (path is null) return;
-        await view.Session.AutoSaver.FlushAsync();
+        await view.Session.AutoSaver!.FlushAsync();
         var snap = doc.TakeSnapshot(includeAllPages: true);
         doc.MarkAllDirty(); // the snapshot above cleared flags; the autosaver will rewrite (cheap, keeps state honest)
-        var file = view.Session.File;
+        var file = view.Session.File!;
         try
         {
             await Task.Run(() =>
@@ -53,8 +53,8 @@ internal static class ExportService
         var doc = view.Controller.Doc;
         var path = await Pickers.PickSaveAsync(view.Shell.Hwnd, doc.Title, "NativeWrite note", NativeWrite.Storage.AppPaths.NoteExtension);
         if (path is null) return;
-        await view.Session.AutoSaver.FlushAsync();
-        await Task.Run(() => view.Session.File.SaveCopyTo(path));
+        await view.Session.AutoSaver!.FlushAsync();
+        await Task.Run(() => view.Session.File!.SaveCopyTo(path));
         view.ShowToast($"Saved a copy to {Path.GetFileName(path)}");
     }
 }

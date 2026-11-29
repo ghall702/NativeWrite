@@ -21,7 +21,7 @@ public sealed class PenPanel : FloatingPanel
         0x2463EB, 0x1B2A6B, 0x8E44AD, 0xE76F9C, 0x8B5E3C, 0xFFFFFF,
     };
 
-    private readonly EditorView _view;
+    private readonly IInkToolHost _view;
     private readonly bool _highlighter;
     private readonly CanvasControl _preview;
     private readonly Slider _size;
@@ -32,7 +32,7 @@ public sealed class PenPanel : FloatingPanel
     private readonly StackPanel _favorites = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private ToolKind _tool;
 
-    public PenPanel(EditorView view, bool highlighter)
+    public PenPanel(IInkToolHost view, bool highlighter)
         : base(highlighter ? "Highlighter" : "Pen", DeviceProfile.For(view.Prefs.Profile).PanelWidth, DeviceProfile.For(view.Prefs.Profile).PanelTextSize)
     {
         _view = view;
@@ -288,7 +288,7 @@ public sealed class PenPanel : FloatingPanel
 
 public sealed class EraserPanel : FloatingPanel
 {
-    public EraserPanel(EditorView view) : base("Eraser", DeviceProfile.For(view.Prefs.Profile).PanelWidth, DeviceProfile.For(view.Prefs.Profile).PanelTextSize)
+    public EraserPanel(IInkToolHost view) : base("Eraser", DeviceProfile.For(view.Prefs.Profile).PanelWidth, DeviceProfile.For(view.Prefs.Profile).PanelTextSize)
     {
         var body = new StackPanel { Spacing = 12 };
         var modes = new RadioButtons { MaxColumns = 1 };
@@ -319,7 +319,7 @@ public sealed class EraserPanel : FloatingPanel
 
 public sealed class LassoPanel : FloatingPanel
 {
-    public LassoPanel(EditorView view) : base("Selection", DeviceProfile.For(view.Prefs.Profile).PanelWidth, DeviceProfile.For(view.Prefs.Profile).PanelTextSize)
+    public LassoPanel(IInkToolHost view) : base("Selection", DeviceProfile.For(view.Prefs.Profile).PanelWidth, DeviceProfile.For(view.Prefs.Profile).PanelTextSize)
     {
         var body = new StackPanel { Spacing = 10 };
         var images = new ToggleSwitch { Header = "Also select images and screenshots", IsOn = view.Prefs.LassoSelectsImages };

@@ -34,7 +34,7 @@ public sealed class EditorView : Grid
     private readonly TextBlock _pageText;
     private readonly Popup _selectionPopup = new() { IsLightDismissEnabled = false };
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _indicatorTimer;
-    private FloatingPanel? _openPanel;
+    private readonly InkTools _tools;
     private bool _teaching;
     private Border? _exitTeaching;
 
@@ -44,9 +44,11 @@ public sealed class EditorView : Grid
         _session = session;
         Background = new SolidColorBrush(Theme.Workspace);
         _canvas = new InkCanvasHost(session, shell.Prefs);
+        _tools = new InkTools(_canvas, shell.Prefs, this, shell.SavePreferences,
+            () => _teaching || (Prefs.ToolbarPlacement ?? Profile.Toolbar) == ToolbarPlacement.Bottom);
         Controller.ToolChanged += () => _toolbar.Refresh();
         Controller.Undo.StateChanged += () => _toolbar.Refresh();
-        Controller.Session.AutoSaver.SaveFailed += ex => DispatcherQueue.TryEnqueue(() => ShowToast("Couldn't save — retrying. " + ex.Message));
+        Controller.Session.AutoSaver!.SaveFailed += ex => DispatcherQueue.TryEnqueue(() => ShowToast("Couldn't save — retrying. " + ex.Message));
 
         // Header: back, editable title, drag area, document actions, overflow.
         _header = new Grid { Background = new SolidColorBrush(Theme.Surface), Padding = new Thickness(4, 0, 0, 0) };
@@ -140,7 +142,8 @@ public sealed class EditorView : Grid
         RowDefinitions.Clear();
         var profile = Profile;
         bool bottom = _teaching || (Prefs.ToolbarPlacement ?? profile.Toolbar) == ToolbarPlacement.Bottom;
-        _toolbar = new EditorToolbar(this, profile, Prefs.ToolbarScale, bottom, Prefs.Handedness == Handedness.Left);
+        _toolbar = new EditorToolbar(_tools, profile, Prefs.ToolbarScale, bottom, Prefs.Handedness == Handedness.Left, ToolbarExtras());
+        _tools.Toolbar = _toolbar;
 
         // Re-parenting: an element can only have one parent.
         if (_canvas.Parent is Panel oldCanvasParent) oldCanvasParent.Children.Remove(_canvas);
@@ -191,7 +194,7 @@ public sealed class EditorView : Grid
         try
         {
             var target = NativeWrite.Storage.NoteLibrary.UniquePath(Path.GetDirectoryName(_session.Path)!, newTitle, except: _session.Path);
-            _session.File.MoveTo(target);
+            _session.File!.MoveTo(target);
             _session.Document.Rename(Path.GetFileNameWithoutExtension(target));
             _title.Text = _session.Document.Title;
             Prefs.LastOpenNotePath = target;
@@ -207,85 +210,20 @@ public sealed class EditorView : Grid
 
     // ---- Tools -------------------------------------------------------------------------------
 
-    internal void OnToolButton(ToolKind kind, ToolButton button)
-    {
-        var c = Controller;
-        bool isCurrent = kind switch
-        {
-            ToolKind.Ballpoint => c.ActiveTool is ToolKind.Ballpoint or ToolKind.Fountain or ToolKind.Pencil or ToolKind.Marker,
-            ToolKind.StrokeEraser => c.ActiveTool.IsEraser(),
-            _ => c.ActiveTool == kind,
-        };
-        if (isCurrent)
-        {
-            // Second tap on the selected tool opens its settings, as on Samsung Notes.
-            switch (kind)
-            {
-                case ToolKind.Ballpoint: OpenPanel(new PenPanel(this, highlighter: false), button); break;
-                case ToolKind.Highlighter: OpenPanel(new PenPanel(this, highlighter: true), button); break;
-                case ToolKind.StrokeEraser: OpenPanel(new EraserPanel(this), button); break;
-                case ToolKind.Lasso: OpenPanel(new LassoPanel(this), button); break;
-            }
-            return;
-        }
-        c.SetTool(kind switch
-        {
-            ToolKind.Ballpoint => Prefs.LastPenTool is ToolKind.Highlighter ? ToolKind.Ballpoint : Prefs.LastPenTool,
-            ToolKind.StrokeEraser => Prefs.LastEraser,
-            _ => kind,
-        });
-        _shell.SavePreferences();
-    }
+    internal void OnToolButton(ToolKind kind, ToolButton button) => _tools.OnToolButton(kind, button);
+    internal void ToolSettingsChanged() => _tools.ToolSettingsChanged();
+    internal void OpenPanel(FloatingPanel panel, FrameworkElement anchor, bool centered = false) => _tools.OpenPanel(panel, anchor, centered);
 
-    private ToolKind CurrentInkTool => Controller.ActiveTool.IsInkTool() ? Controller.ActiveTool : Prefs.LastPenTool;
-
-    internal void OnQuickColor(ArgbColor color)
+    private IReadOnlyList<ToolbarAction> ToolbarExtras()
     {
-        var tool = CurrentInkTool;
-        var s = Prefs.GetTool(tool);
-        Prefs.Tools[tool] = s with { Color = color };
-        if (!Controller.ActiveTool.IsInkTool()) Controller.SetTool(tool);
-        _toolbar.Refresh();
-        _shell.SavePreferences();
-    }
-
-    internal void EditQuickColor(int index, FrameworkElement anchor)
-    {
-        var picker = new ColorPicker { Color = Prefs.QuickColors[index].ToColor(), IsAlphaEnabled = false, IsMoreButtonVisible = false, ColorSpectrumShape = ColorSpectrumShape.Ring };
-        var flyout = new Flyout { Content = picker };
-        flyout.Closed += (_, _) =>
-        {
-            Prefs.QuickColors[index] = picker.Color.ToArgb();
-            _toolbar.RefreshSwatch(index, picker.Color);
-            OnQuickColor(Prefs.QuickColors[index]);
-        };
-        flyout.ShowAt(anchor);
-    }
-
-    internal void OnWidthPreset(float mm)
-    {
-        var tool = CurrentInkTool;
-        var s = Prefs.GetTool(tool);
-        float w = tool == ToolKind.Highlighter ? mm * 6 : mm;
-        Prefs.Tools[tool] = s with { WidthMm = w };
-        if (!Controller.ActiveTool.IsInkTool()) Controller.SetTool(tool);
-        _toolbar.Refresh();
-        _shell.SavePreferences();
-    }
-
-    internal void ToolSettingsChanged()
-    {
-        _toolbar.Refresh();
-        _shell.SavePreferences();
-    }
-
-    internal void OpenPanel(FloatingPanel panel, FrameworkElement anchor, bool centered = false)
-    {
-        _openPanel?.Hide();
-        _openPanel = panel;
-        panel.Closed += () => { if (_openPanel == panel) _openPanel = null; _canvas.Focus(FocusState.Programmatic); };
-        bool bottom = _teaching || (Prefs.ToolbarPlacement ?? Profile.Toolbar) == ToolbarPlacement.Bottom;
-        if (centered) panel.ShowCentered(this); else panel.ShowAt(anchor, preferAbove: bottom);
+        var list = new List<ToolbarAction>();
+        if (Profile.ShowQuickPageButton) list.Add(new(Glyphs.Add, "Add page", _ => Controller.AddPage()));
+        list.Add(new(Glyphs.Picture, "Insert image", async _ => await InsertImageFromFileAsync()));
+        if (Profile.ShowCaptureButton) list.Add(new(Glyphs.Camera, "Capture screen", _ => RequestScreenCapture()));
+        list.Add(new(Glyphs.Style, "Note style", a => ShowNoteStyle(a)));
+        list.Add(new(Glyphs.Page, "Page settings", a => ShowPageSettings(a)));
+        list.Add(new(Glyphs.More, "More tools", a => ShowToolbarOverflow(a)));
+        return list;
     }
 
     internal void ShowNoteStyle(FrameworkElement anchor) => OpenPanel(new NoteStylePanel(this), anchor);
@@ -341,12 +279,7 @@ public sealed class EditorView : Grid
         m.ShowAt(anchor);
     }
 
-    internal static void Add(MenuFlyout m, string text, string glyph, Action action)
-    {
-        var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph, FontFamily = Theme.Icons } };
-        item.Click += (_, _) => action();
-        m.Items.Add(item);
-    }
+    internal static void Add(MenuFlyout m, string text, string glyph, Action action) => Menus.Add(m, text, glyph, action);
 
     // ---- Selection menu --------------------------------------------------------------------
 
@@ -463,7 +396,7 @@ public sealed class EditorView : Grid
         K(VirtualKey.Add, ctrl, () => Controller.ZoomBy(1.25f));
         K(VirtualKey.Subtract, ctrl, () => Controller.ZoomBy(0.8f));
         K(VirtualKey.Number0, ctrl, () => Controller.FitWidth());
-        K(VirtualKey.Number1, ctrl, Controller.FitPage);
+        K(VirtualKey.Number1, ctrl, () => Controller.FitPage());
         K(VirtualKey.PageDown, VirtualKeyModifiers.None, () => Controller.GoToPage(Controller.CurrentPageIndex + 1));
         K(VirtualKey.PageUp, VirtualKeyModifiers.None, () => Controller.GoToPage(Controller.CurrentPageIndex - 1));
         K(VirtualKey.Home, ctrl, () => Controller.GoToPage(0));
@@ -492,7 +425,7 @@ public sealed class EditorView : Grid
 
     public void OnClosing()
     {
-        _openPanel?.Hide();
+        _tools.ClosePanels();
         _selectionPopup.IsOpen = false;
         PerfOverlay.Toggle(this, false);
     }

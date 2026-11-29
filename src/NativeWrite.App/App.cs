@@ -33,6 +33,7 @@ public sealed class App : Application, IXamlMetadataProvider
     {
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         Theme.Install(Resources);
+        AppServices.Initialize();
         _window = new MainWindow(_launch);
         _window.Activate();
     }

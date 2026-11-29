@@ -24,9 +24,17 @@ public interface IEditorSurface
     void ViewChanged(int currentPage, int pageCount);
 }
 
+/// <summary>A tool implemented by the hosting screen (e.g. PDF text selection), in page millimetres.</summary>
+public interface IExternalTool
+{
+    void Begin(int pageIndex, Vector2 pageMm);
+    void Continue(int pageIndex, Vector2 pageMm);
+    void End(int pageIndex, Vector2 pageMm);
+}
+
 public sealed record SelectionInfo(int StrokeCount, int ImageCount, bool AnyLocked, bool SingleImage, bool Cropping);
 
-internal enum GestureKind { Ink, StrokeErase, AreaErase, Lasso, MoveSelection, ScaleSelection, Crop }
+internal enum GestureKind { Ink, StrokeErase, AreaErase, Lasso, MoveSelection, ScaleSelection, Crop, External }
 
 internal sealed class ActiveGesture
 {
@@ -107,6 +115,13 @@ public sealed class EditorController : IInputSink
     public UndoManager Undo => Session.Undo;
 
     public ToolKind ActiveTool { get; private set; }
+
+    /// <summary>Handles <see cref="ToolKind.TextSelect"/> gestures (PDF text selection).</summary>
+    public IExternalTool? ExternalTool { get; set; }
+    /// <summary>Gets first refusal on taps (links in PDFs). Return true when handled.</summary>
+    public Func<int, Vector2, bool>? TapInterceptor { get; set; }
+    /// <summary>Extra drawing on the wet layer in screen DIPs (search hits, text selection).</summary>
+    internal Action<CanvasDrawingSession, DocumentRenderer>? ExtraWetDraw { get; set; }
     public event Action? ToolChanged;
     public event Action? SelectionChanged;
 
@@ -174,9 +189,9 @@ public sealed class EditorController : IInputSink
         AfterViewportChange();
     }
 
-    public void FitPage()
+    public void FitPage(float padding = 24)
     {
-        Renderer.Viewport.FitPage(Renderer.Layout.PageRects[CurrentPageIndex], 24);
+        Renderer.Viewport.FitPage(Renderer.Layout.PageRects[LockedPage ?? CurrentPageIndex], padding);
         AfterViewportChange();
     }
 
@@ -189,9 +204,14 @@ public sealed class EditorController : IInputSink
 
     public void ZoomBy(float factor) => ZoomAt(Renderer.Viewport.Size / 2, factor);
 
+    /// <summary>Slide shows: keep the view on this page (pinch-zoom and pan stay inside it).</summary>
+    public int? LockedPage { get; set; }
+
+    private RectF ClampBounds => LockedPage is int lp && lp >= 0 && lp < Renderer.Layout.Count ? Renderer.Layout.PageRects[lp] : Renderer.Layout.ContentBounds;
+
     private void AfterViewportChange()
     {
-        Renderer.Viewport.Clamp(Renderer.Layout.ContentBounds);
+        Renderer.Viewport.Clamp(ClampBounds, LockedPage is null ? NativeWrite.Core.Layout.PageLayout.Margin : 0);
         var v = Renderer.Viewport;
         Doc.View = new ViewState(CurrentPageIndex, v.Zoom, v.Offset.X, v.Offset.Y);
         RepositionSelectionMenu();
@@ -253,7 +273,7 @@ public sealed class EditorController : IInputSink
         if (!_kinetic.IsActive) { Settle(); return false; }
         var d = _kinetic.Step(dt);
         Renderer.Viewport.PanByScreen(d);
-        if (Renderer.Viewport.Clamp(Renderer.Layout.ContentBounds)) _kinetic.Stop();
+        if (Renderer.Viewport.Clamp(ClampBounds, LockedPage is null ? NativeWrite.Core.Layout.PageLayout.Margin : 0)) _kinetic.Stop();
         AfterViewportChange();
         if (!_kinetic.IsActive) { Settle(); return false; }
         return true;
@@ -322,6 +342,7 @@ public sealed class EditorController : IInputSink
                 ToolKind.StrokeEraser => GestureKind.StrokeErase,
                 ToolKind.AreaEraser => GestureKind.AreaErase,
                 ToolKind.Lasso => GestureKind.Lasso,
+                ToolKind.TextSelect when ExternalTool is not null => GestureKind.External,
                 _ => GestureKind.Ink,
             };
         }
@@ -331,6 +352,7 @@ public sealed class EditorController : IInputSink
         {
             case GestureKind.Ink: g.Points.Add(ToPagePoint(g, sample)); break;
             case GestureKind.Lasso: g.Lasso.Add(pagePt); break;
+            case GestureKind.External: ExternalTool!.Begin(index, pagePt); break;
             case GestureKind.StrokeErase:
             case GestureKind.AreaErase: EraseAt(g, pagePt, pagePt); break;
         }
@@ -351,6 +373,9 @@ public sealed class EditorController : IInputSink
                     break;
                 case GestureKind.Lasso:
                     if (Vector2.DistanceSquared(g.Lasso[^1], pagePt) > 0.25f) g.Lasso.Add(pagePt);
+                    break;
+                case GestureKind.External:
+                    ExternalTool?.Continue(g.PageIndex, pagePt);
                     break;
                 case GestureKind.StrokeErase:
                 case GestureKind.AreaErase:
@@ -407,6 +432,9 @@ public sealed class EditorController : IInputSink
             case GestureKind.Crop:
                 ShowSelectionMenu();
                 break;
+            case GestureKind.External:
+                ExternalTool?.End(g.PageIndex, g.LastPage);
+                break;
         }
         Surface.InvalidateWet();
     }
@@ -419,7 +447,11 @@ public sealed class EditorController : IInputSink
         var cmds = new List<IDocumentCommand> { new ReplaceContentCommand("Write", page, addStrokes: new[] { stroke }) };
 
         // Automatically provide more paper.
-        if (Doc.Settings.Mode == PageMode.Infinite)
+        if (!Doc.Settings.AutoAddPages)
+        {
+            // Annotation layers mirror their source document's pages.
+        }
+        else if (Doc.Settings.Mode == PageMode.Infinite)
         {
             if (stroke.Bounds.Bottom > page.Size.Height - 80)
                 cmds.Add(new ResizePageCommand(page, new SizeMm(page.Size.Width, page.Size.Height + 150)));
@@ -515,6 +547,7 @@ public sealed class EditorController : IInputSink
         if (i < 0) return;
         var page = Doc.Pages[i];
         var p = world - Renderer.Layout.PageRects[i].TopLeft;
+        if (TapInterceptor?.Invoke(i, p) == true) return;
         var img = page.Images.LastOrDefault(im => im.Bounds.Contains(p));
         if (img is not null)
         {
@@ -741,7 +774,8 @@ public sealed class EditorController : IInputSink
     public async Task<ImageObject> InsertImageAsync(byte[] data, string mime, int pixelWidth, int pixelHeight,
         bool locked, ScreenshotLayout layout, Page? targetPage = null)
     {
-        var assetId = await Task.Run(() => Session.File.PutAsset(data, mime, pixelWidth, pixelHeight));
+        var file = Session.File ?? throw new InvalidOperationException("Images can only be inserted into notebooks.");
+        var assetId = await Task.Run(() => file.PutAsset(data, mime, pixelWidth, pixelHeight));
         var page = targetPage ?? Doc.Pages[CurrentPageIndex];
         float aspect = pixelWidth / (float)Math.Max(1, pixelHeight);
         var cmds = new List<IDocumentCommand>();
@@ -846,6 +880,9 @@ public sealed class EditorController : IInputSink
                 }
             }
         }
+
+        ExtraWetDraw?.Invoke(ds, Renderer);
+        ds.Transform = Matrix3x2.Identity;
 
         if (_hover is { } h && (_hoverEraser || ActiveTool == ToolKind.AreaEraser))
         {

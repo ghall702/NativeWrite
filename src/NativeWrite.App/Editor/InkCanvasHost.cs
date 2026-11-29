@@ -45,7 +45,7 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
         IsTabStop = true;
         AllowFocusOnInteraction = true;
 
-        _images = new ImageCache(id => session.File.GetAsset(id)?.Data, DispatcherQueue);
+        _images = new ImageCache(id => session.File?.GetAsset(id)?.Data, DispatcherQueue);
         _renderer = new DocumentRenderer(_images);
         _images.Loaded += _ => { _renderer.InvalidateAll(); InvalidateDry(); };
 
@@ -90,6 +90,38 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
     }
 
     public EditorController Controller { get; }
+
+    /// <summary>External page backgrounds (PDF pages, slides). Set before the first frame.</summary>
+    public IPageBackgroundProvider? Backgrounds
+    {
+        get => _renderer.Backgrounds;
+        set
+        {
+            if (_renderer.Backgrounds is { } old) old.Updated -= OnBackgroundUpdated;
+            _renderer.Backgrounds = value;
+            if (value is not null) value.Updated += OnBackgroundUpdated;
+            _renderer.InvalidateAll();
+            InvalidateDry();
+        }
+    }
+
+    private void OnBackgroundUpdated(NativeWrite.Core.Document.Page? page)
+    {
+        if (page is null) _renderer.InvalidateAll(); else _renderer.InvalidatePage(page.Id);
+        InvalidateDry();
+    }
+
+    /// <summary>Workspace colour behind pages (black in slide shows).</summary>
+    public Windows.UI.Color WorkspaceColor
+    {
+        get => _renderer.WorkspaceColor;
+        set { _renderer.WorkspaceColor = value; _dry.ClearColor = value; Background = new SolidColorBrush(value); InvalidateDry(); }
+    }
+
+    public bool PageShadows { get => _renderer.PageShadows; set { _renderer.PageShadows = value; InvalidateDry(); } }
+
+    /// <summary>Current viewport scale (DIPs per mm) — for prefetch sizing.</summary>
+    public float PixelsPerMm => _renderer.Viewport.Scale * RasterScale;
     public CanvasDevice? Device => _dry.ReadyToDraw ? _dry.Device : null;
     internal ImageCache Images => _images;
     public event Action<int, int>? PageChanged;

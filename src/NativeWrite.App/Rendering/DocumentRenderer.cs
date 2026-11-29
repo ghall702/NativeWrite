@@ -35,6 +35,12 @@ internal sealed class DocumentRenderer : IDisposable
     public DocumentRenderer(ImageCache images) { _images = images; }
 
     public NoteDocument? Document { get; set; }
+    /// <summary>Backgrounds for PDF pages and slides (null for notebooks).</summary>
+    public IPageBackgroundProvider? Backgrounds { get; set; }
+    /// <summary>Workspace colour behind the pages (black for slide shows).</summary>
+    public Windows.UI.Color WorkspaceColor { get; set; } = Theme.Workspace;
+    /// <summary>Draw page shadows (off for full-screen slide shows).</summary>
+    public bool PageShadows { get; set; } = true;
     public PageLayout Layout { get; } = new();
     public Viewport Viewport { get; } = new();
     /// <summary>True while a gesture or kinetic scroll runs: reuse caches, don't re-rasterise.</summary>
@@ -57,7 +63,7 @@ internal sealed class DocumentRenderer : IDisposable
     {
         var sw = Stopwatch.StartNew();
         NeedsAnotherFrame = false;
-        ds.Clear(Theme.Workspace);
+        ds.Clear(WorkspaceColor);
         var doc = Document;
         if (doc is null || Layout.Count != doc.Pages.Count) return;
 
@@ -73,12 +79,13 @@ internal sealed class DocumentRenderer : IDisposable
             var world = Layout.PageRects[i];
             var screen = Viewport.WorldToScreen(world);
             keep.Add(page.Id);
-            DrawShadow(ds, screen);
+            if (PageShadows) DrawShadow(ds, screen);
 
             bool hidden = HiddenPage == page.Id && (HiddenStrokes.Count > 0 || HiddenImages.Count > 0);
             float bucket = Bucket(screenPxPerMm);
             float cap = MaxCacheDimension / MathF.Max(page.Size.Width, page.Size.Height);
-            bool vectorMode = bucket > cap * 1.05f || hidden;
+            bool live = Backgrounds?.IsLive(page) == true;
+            bool vectorMode = bucket > cap * 1.05f || hidden || live;
 
             if (vectorMode)
             {
@@ -88,8 +95,8 @@ internal sealed class DocumentRenderer : IDisposable
                 {
                     var old = ds.Transform;
                     ds.Transform = Matrix3x2.CreateTranslation(world.X, world.Y) * Viewport.WorldToScreenMatrix * old;
-                    PagePainter.Paint(ds, device, page, doc.Settings, _images, screenPxPerMm, visiblePage,
-                        hidden ? HiddenStrokes : null, hidden ? HiddenImages : null);
+                    PagePainter.Paint(ds, device, page, doc.Settings, _images, screenPxPerMm, live ? null : visiblePage,
+                        hidden ? HiddenStrokes : null, hidden ? HiddenImages : null, Backgrounds);
                     ds.Transform = old;
                 }
                 continue;
@@ -143,7 +150,7 @@ internal sealed class DocumentRenderer : IDisposable
         using (var ds = cache.Target.CreateDrawingSession())
         {
             ds.Transform = Matrix3x2.CreateScale(pxPerMm);
-            PagePainter.Paint(ds, device, page, settings, _images, pxPerMm);
+            PagePainter.Paint(ds, device, page, settings, _images, pxPerMm, backgrounds: Backgrounds);
         }
         cache.PxPerMm = pxPerMm;
         cache.Revision = page.Revision;

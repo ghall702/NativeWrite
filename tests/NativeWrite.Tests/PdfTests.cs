@@ -95,6 +95,10 @@ public class PdfTests
             Assert.True(s.HasPressure);
             Assert.InRange(s.Points[0].X, 29.99f, 30.01f);
             Assert.Null(re.TakeStoredInk(0)); // taken once
+            re.AdoptStoredInk(re.Layer.Pages[0], strokes);
+            Assert.False(re.HasUnsavedChanges, "ink already in the file is not a change");
+            new UndoManager(re.Layer).Execute(new ReplaceContentCommand("more", re.Layer.Pages[0], addStrokes: new[] { TestUtil.Line(1, 1, 5, 5) }));
+            Assert.True(re.HasUnsavedChanges);
             Assert.Empty(re.TakeStoredInk(1)!);
         }
     }

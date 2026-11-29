@@ -13,6 +13,7 @@ using NativeWrite.App.Rendering;
 using NativeWrite.App.Services;
 using NativeWrite.App.SettingsUi;
 using NativeWrite.Core.Diagnostics;
+using NativeWrite.Core.Document;
 using NativeWrite.Core.Ink;
 using NativeWrite.Core.Settings;
 using NativeWrite.Ipc;
@@ -25,21 +26,20 @@ public sealed class MainWindow : Window, IShell
 {
     private readonly Grid _root;
     private readonly Border _content;
-    private NoteLibrary _library;
-    private IpcServer? _ipc;
     private EditorSession? _session;
+    private IDocumentView? _document;
+    private readonly bool _secondary;
     private EditorView? _editor;
     private UIElement? _beforeSettings;
     private bool _closing;
 
-    public MainWindow(LaunchRequest launch)
+    public MainWindow(LaunchRequest launch, bool secondary = false)
     {
         Title = "NativeWrite";
         ExtendsContentIntoTitleBar = true;
-        Prefs = PreferencesStore.Load();
-        StrokeGeometryBuilder.PressureCurve = PressureCurve.FromPreset(Prefs.PressureCurve);
-        if (Prefs.ReduceMotion is bool rm) Theme.ReduceMotion = rm;
-        _library = OpenLibrary();
+        _secondary = secondary;
+        AppServices.Windows.Add(this);
+        Activated += (_, e) => IsActiveWindow = e.WindowActivationState != WindowActivationState.Deactivated;
 
         _content = new Border();
         _root = new Grid { Background = new SolidColorBrush(Theme.Surface), RequestedTheme = ElementTheme.Light };
@@ -56,17 +56,18 @@ public sealed class MainWindow : Window, IShell
         SizeWindow();
 
         AppWindow.Closing += OnClosing;
-        _ipc = new IpcServer(OnIpcMessage);
-        _ipc.Start();
-        IpcPaths.CleanInbox();
-        CrashGuard.EmergencySave = async () => { if (_session is not null) await _session.AutoSaver.FlushAsync(); };
+        CrashGuard.EmergencySave = async () => { if (_session?.AutoSaver is { } a) await a.FlushAsync(); };
         Activated += FirstActivated;
 
         _ = StartAsync(launch);
     }
 
-    public AppPreferences Prefs { get; }
-    public NoteLibrary Library => _library;
+    public AppPreferences Prefs => AppServices.Prefs;
+    public NoteLibrary Library => AppServices.Library;
+    public bool IsActiveWindow { get; private set; }
+    public bool HasDocumentOpen => _session is not null || _document is not null;
+    public string? CurrentDocumentPath => _document?.Path ?? _session?.Path;
+    public new Microsoft.UI.Dispatching.DispatcherQueue DispatcherQueue => _root.DispatcherQueue;
     public nint Hwnd => WinRT.Interop.WindowNative.GetWindowHandle(this);
     public XamlRoot XamlRoot => _root.XamlRoot;
     public bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
@@ -78,23 +79,6 @@ public sealed class MainWindow : Window, IShell
             double scale = _root.XamlRoot?.RasterizationScale ?? 1;
             double inset = AppWindow.TitleBar.RightInset / scale;
             return inset > 0 ? inset : 140;
-        }
-    }
-
-    private NoteLibrary OpenLibrary()
-    {
-        var root = Prefs.LibraryPath ?? AppPaths.DefaultLibrary;
-        try
-        {
-            var lib = new NoteLibrary(root, new LibraryIndex(AppPaths.LibraryIndexFile));
-            lib.StartWatching();
-            return lib;
-        }
-        catch (Exception ex)
-        {
-            // Library folder unavailable (e.g. removed USB drive): fall back to the default.
-            Log.Error($"Library at {root} unavailable", ex);
-            return new NoteLibrary(AppPaths.DefaultLibrary, new LibraryIndex(AppPaths.LibraryIndexFile));
         }
     }
 
@@ -128,6 +112,11 @@ public sealed class MainWindow : Window, IShell
 
     private async Task StartAsync(LaunchRequest launch)
     {
+        if (_secondary)
+        {
+            if (launch.OpenPath is not null) await OpenDocumentAsync(launch.OpenPath); else await ShowLibraryAsync();
+            return;
+        }
         bool recovered = !Prefs.CleanShutdown;
         Prefs.CleanShutdown = false;
         SavePreferences();
@@ -142,7 +131,7 @@ public sealed class MainWindow : Window, IShell
     private async Task ContinueLaunchAsync(LaunchRequest launch, bool recovered)
     {
         if (launch.CapturePath is not null) { await CaptureImporter.ImportAsync(this, launch.CapturePath, DateTime.UtcNow); return; }
-        if (launch.OpenPath is not null && File.Exists(launch.OpenPath)) { await OpenNoteAsync(launch.OpenPath); return; }
+        if (launch.OpenPath is not null && File.Exists(launch.OpenPath)) { await OpenDocumentAsync(launch.OpenPath); return; }
         if (Prefs.LastOpenNotePath is { } last && File.Exists(last))
         {
             await OpenNoteAsync(last);
@@ -154,16 +143,83 @@ public sealed class MainWindow : Window, IShell
 
     public async Task ShowLibraryAsync()
     {
-        await CloseSessionAsync();
+        if (!await CloseSessionAsync()) return;
         Prefs.LastOpenNotePath = null;
         SavePreferences();
         SetFullScreen(false);
         Navigate(new LibraryView(this));
     }
 
+    /// <summary>Opens any supported document in the mode its content calls for.</summary>
+    public async Task OpenDocumentAsync(string path)
+    {
+        var kind = DocumentTypes.Detect(path);
+        switch (kind)
+        {
+            case DocumentKind.Notebook: await OpenNoteAsync(path); break;
+            case DocumentKind.Pdf: await OpenPdfAsync(path); break;
+            case DocumentKind.Presentation: await OpenPresentationAsync(path); break;
+            default: await ShowMessageAsync("Can't open this file", $"{Path.GetFileName(path)} isn't a notebook, PDF or presentation NativeWrite can open."); break;
+        }
+    }
+
+    public async Task OpenPdfAsync(string path, string? password = null)
+    {
+        if (!await CloseSessionAsync()) return;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var session = await Task.Run(() => NativeWrite.Pdf.PdfSession.Open(path, password));
+            var view = new NativeWrite.App.Pdf.PdfView(this, session, sw.Elapsed.TotalMilliseconds);
+            _document = view;
+            Navigate(view);
+            Prefs.TouchRecent(path, DocumentKind.Pdf);
+            SavePreferences();
+        }
+        catch (NativeWrite.Pdf.Documents.PdfPasswordRequiredException ex)
+        {
+            var pw = await AskPasswordAsync(Path.GetFileName(path), ex.WrongPassword);
+            if (pw is not null) await OpenPdfAsync(path, pw); else await ShowLibraryAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Could not open PDF {path}", ex);
+            await ShowLibraryAsync();
+            await ShowMessageAsync("Couldn't open this PDF", $"{Path.GetFileName(path)} could not be opened. It may be damaged or use an unsupported format.\n\n{ex.Message}");
+        }
+    }
+
+    private async Task<string?> AskPasswordAsync(string name, bool wrong)
+    {
+        var box = new PasswordBox { Header = wrong ? "That password is incorrect. Try again:" : "Password" };
+        var d = new ContentDialog { Title = $"“{name}” is protected", Content = box, PrimaryButtonText = "Open", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = _root.XamlRoot };
+        return await d.ShowAsync() == ContentDialogResult.Primary ? box.Password : null;
+    }
+
+    public async Task OpenPresentationAsync(string? path)
+    {
+        if (!await CloseSessionAsync()) return;
+        try
+        {
+            var view = await NativeWrite.App.Presenter.PresentationView.OpenAsync(this, path);
+            if (view is null) { await ShowLibraryAsync(); return; }
+            _document = view;
+            Navigate(view);
+            if (path is not null) { Prefs.TouchRecent(path, DocumentKind.Presentation); SavePreferences(); }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Could not open presentation {path}", ex);
+            await ShowLibraryAsync();
+            await ShowMessageAsync("Couldn't open this presentation", $"{Path.GetFileName(path)} could not be opened.\n\n{ex.Message}");
+        }
+    }
+
+    internal IDocumentView? CurrentDocument => _document;
+
     public async Task OpenNoteAsync(string path)
     {
-        await CloseSessionAsync();
+        if (!await CloseSessionAsync()) return;
         try
         {
             var sw = Stopwatch.StartNew();
@@ -177,6 +233,7 @@ public sealed class MainWindow : Window, IShell
             _editor = new EditorView(this, _session);
             Navigate(_editor);
             Prefs.LastOpenNotePath = path;
+            Prefs.TouchRecent(path, DocumentKind.Notebook);
             SavePreferences();
         }
         catch (Exception ex)
@@ -189,9 +246,9 @@ public sealed class MainWindow : Window, IShell
 
     public async Task CreateNoteAsync(string? folder)
     {
-        await CloseSessionAsync();
+        if (!await CloseSessionAsync()) return;
         var title = $"Note {DateTime.Now:d MMM yyyy HH.mm}";
-        var file = await Task.Run(() => _library.CreateNote(folder, title, Prefs.DefaultPageSettings, out _));
+        var file = await Task.Run(() => Library.CreateNote(folder, title, Prefs.DefaultPageSettings, out _));
         var path = file.Path;
         file.Dispose();
         await OpenNoteAsync(path);
@@ -199,9 +256,17 @@ public sealed class MainWindow : Window, IShell
 
     internal EditorView? CurrentEditor => _editor;
 
-    private async Task CloseSessionAsync()
+    /// <summary>Closes the open document (asking to save PDFs/presentations). False = the user cancelled.</summary>
+    private async Task<bool> CloseSessionAsync()
     {
-        if (_session is null) return;
+        if (_document is { } doc)
+        {
+            if (!await doc.ConfirmCloseAsync()) return false;
+            _document = null;
+            await doc.DisposeAsync();
+            SetFullScreen(false);
+        }
+        if (_session is null) return true;
         var session = _session;
         var editor = _editor;
         _session = null;
@@ -213,11 +278,12 @@ public sealed class MainWindow : Window, IShell
             if (editor?.Canvas.Device is { } device && session.Document.Pages.Count > 0)
             {
                 var png = await PagePainter.RenderPngAsync(device, session.Document.Pages[0], session.Document.Settings, editor.Canvas.Images, 300);
-                session.File.SetThumbnail(png);
+                session.File?.SetThumbnail(png);
             }
         }
         catch (Exception ex) { Log.Error("Thumbnail failed", ex); }
         await session.DisposeAsync();
+        return true;
     }
 
     public void ShowSettings()
@@ -234,18 +300,9 @@ public sealed class MainWindow : Window, IShell
     }
 
     /// <summary>Switches to a different library folder (after a move or "use existing").</summary>
-    public void ChangeLibrary(string newRoot)
-    {
-        _library.Dispose();
-        Prefs.LibraryPath = string.Equals(newRoot, AppPaths.DefaultLibrary, StringComparison.OrdinalIgnoreCase) ? null : newRoot;
-        SavePreferences();
-        _library = OpenLibrary();
-    }
+    public void ChangeLibrary(string newRoot) => AppServices.ChangeLibrary(newRoot);
 
-    public void SavePreferences()
-    {
-        try { PreferencesStore.Save(Prefs); } catch (Exception ex) { Log.Error("Saving preferences failed", ex); }
-    }
+    public void SavePreferences() => AppServices.SavePreferences();
 
     public void SetTitleBarDragRegion(UIElement element)
     {
@@ -288,35 +345,6 @@ public sealed class MainWindow : Window, IShell
         try { await d.ShowAsync(); } catch { }
     }
 
-    // ---- IPC -------------------------------------------------------------------------------
-
-    private Task OnIpcMessage(IpcMessage msg)
-    {
-        var tcs = new TaskCompletionSource();
-        _root.DispatcherQueue.TryEnqueue(async () =>
-        {
-            try
-            {
-                switch (msg.Type)
-                {
-                    case "capture" when msg.Path is not null:
-                        await CaptureImporter.ImportAsync(this, msg.Path, msg.CapturedUtc == default ? DateTime.UtcNow : msg.CapturedUtc);
-                        break;
-                    case "open" when msg.Path is not null:
-                        BringToFront();
-                        await OpenNoteAsync(msg.Path);
-                        break;
-                    default:
-                        BringToFront();
-                        break;
-                }
-            }
-            catch (Exception ex) { Log.Error("IPC handling failed", ex); }
-            finally { tcs.TrySetResult(); }
-        });
-        return tcs.Task;
-    }
-
     // ---- Shutdown --------------------------------------------------------------------------
 
     private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -327,12 +355,18 @@ public sealed class MainWindow : Window, IShell
         try
         {
             var lastNote = _session?.Path;
-            await CloseSessionAsync();
-            Prefs.LastOpenNotePath = lastNote; // restore this note next launch
-            Prefs.CleanShutdown = true;
-            SavePreferences();
-            if (_ipc is not null) await _ipc.DisposeAsync();
-            _library.Dispose();
+            if (!await CloseSessionAsync()) { _closing = false; return; }
+            AppServices.Windows.Remove(this);
+            if (!_secondary || AppServices.Windows.Count == 0)
+            {
+                if (!_secondary) Prefs.LastOpenNotePath = lastNote; // restore this note next launch
+                if (AppServices.Windows.Count == 0)
+                {
+                    Prefs.CleanShutdown = true;
+                    SavePreferences();
+                    await AppServices.ShutdownAsync();
+                }
+            }
         }
         catch (Exception ex) { Log.Error("Shutdown error", ex); }
         Close();

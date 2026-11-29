@@ -10,6 +10,8 @@ public enum ToolKind : byte
     StrokeEraser = 20,
     AreaEraser = 21,
     Lasso = 30,
+    /// <summary>Select text in a PDF (handled by the PDF view).</summary>
+    TextSelect = 31,
 }
 
 public static class ToolKindExtensions
