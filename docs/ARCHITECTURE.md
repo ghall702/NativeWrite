@@ -14,6 +14,43 @@
  NativeWrite Capture (Win32) ── PNG to inbox + named pipe ──► IpcServer ──► CaptureImporter
 ```
 
+## Unified documents: notebooks, PDFs and presentations
+
+One app, three document kinds, **one ink engine**. A PDF or a presentation is opened as an
+*annotation layer*: a `NoteDocument` (`NoteDocument.CreateAnnotationLayer`) whose pages carry
+`Page.ExternalBackground` (`"pdf:{key}"`, `"slide:{id}"`) and `PageSettings.AutoAddPages = false`.
+The editor, input router, wet/dry rendering, tools, lasso and undo are therefore exactly the
+notebook ones. Only the page background differs, drawn by an `IPageBackgroundProvider`.
+
+```
+ MainWindow ── DocumentTypes.Detect (by content) ──┬─ Notebook ──► EditorView(EditorSession(NoteDocument, NoteFile))
+   (one per window; AppServices shares prefs,      ├─ PDF ───────► PdfView ─ EditorController(layer) ─ PdfPageBackgrounds
+    library and the IPC server)                    │                 └ PdfSession (NativeWrite.Pdf: PDFium, RenderScheduler,
+                                                   │                   BitmapCache, InkAnnotationStore /Ink ⇄ layer)
+                                                   └─ Presentation ► PresentationView ─ SlideCanvas (edit, DeckEngine)
+                                                                       ├ ShowWindow (built-in show, LiveShowBackgrounds + layer ink)
+                                                                       ├ PresenterWindow (second display)
+                                                                       └ ExternalShow (PowerPoint COM / DeckCraft app / Impress
+                                                                         + InkOverlayWindow, layered WM_POINTER)
+ SlideAnnotations: layer pages keyed by slide id (survive reorder) ─► commit (DeckCraft ink shapes) / PDF / notebook
+```
+
+| Concern | Where |
+|---|---|
+| Document kind detection | `Core/Document/DocumentTypes.cs` |
+| PDF engine (vendored PDFStudio core) | `src/NativeWrite.Pdf/Vendor`, `PdfSession.cs`, `Annotations/InkAnnotationStore.cs` |
+| PDF UI, printing, conversion | `App/Pdf/*` |
+| Presentation engine bridge | `native/nwdeck` (Rust C ABI over DeckCraft), `src/NativeWrite.Present/Engine` |
+| Providers, fallback | `Present/Providers/PresentationProviders.cs`, `App/Presenter/ProviderDetection.cs`, `ExternalShow.cs` |
+| Per-slide annotations | `Present/Annotations/SlideAnnotations.cs` |
+| Multi-window | `App/Shell/AppServices.cs` |
+
+**Lazy loading.** PDFium loads on the first PDF opened, and `nwdeck` on the first presentation
+(`NativeLibrary` resolver). PowerPoint, DeckCraft and Impress start only when the user presents,
+so nothing presentation-related is touched while reading a PDF, and the reverse also holds.
+Device profiles (tablet / smartboard / desktop, handedness, toolbar scale and placement) apply to
+all three views.
+
 ## Modules (requirement §16)
 
 | Responsibility | Where |

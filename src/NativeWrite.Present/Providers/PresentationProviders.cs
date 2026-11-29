@@ -95,7 +95,7 @@ public static class ProviderSelector
 
     public static string? KnownLimitations(ProviderKind k) => k switch
     {
-        ProviderKind.Integrated => "Embedded audio and video do not play yet in the built-in engine; some PowerPoint effects are approximated (see the compatibility matrix).",
+        ProviderKind.Integrated => "Embedded audio and video don't play and hyperlinks aren't clickable in the built-in show; some PowerPoint effects are approximated; .odp isn't supported (see the compatibility matrix).",
         ProviderKind.DeckCraftApp => "Plays in DeckCraft's window with a NativeWrite ink overlay.",
         ProviderKind.LibreOffice => "Plays in LibreOffice's window; navigation by keyboard messages; some PowerPoint animations differ.",
         ProviderKind.OpenOffice => "Plays in OpenOffice's window; older PowerPoint feature support.",

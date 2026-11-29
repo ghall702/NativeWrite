@@ -5,7 +5,7 @@ were compiled against the official SDKs but **not run**. Everything below must b
 devices before release. Record results (device, Windows build, pen model, pass/fail, notes) in a
 copy of this checklist per device.
 
-Devices: Surface Pro (ARM64, Snapdragon X) with Slim Pen 2; Surface Pro / Laptop Studio (x64) with
+Devices: **Surface Go 2 (Core m3, 8 GB, integrated graphics) — the minimum-performance device**; Surface Pro (ARM64, Snapdragon X) with Slim Pen 2; Surface Pro / Laptop Studio (x64) with
 Surface Pen; a non-Surface MPP laptop; an older x64 laptop without pen; a 65″+ interactive display
 (one reporting pens as touch, one with active pen IDs); dual-monitor desktop with mixed scaling
 (100 % + 150 %) and one rotated display.
@@ -87,3 +87,43 @@ Enable **Settings → Show performance overlay** (or `Ctrl+Shift+F12`) during te
 - [ ] Idle CPU 0 % (Task Manager) for app and companion.
 - [ ] End-to-end pen latency: 240 fps phone camera, count frames between tip motion and ink; compare
       with Windows Ink in another app as a baseline.
+
+## 11a. Surface Go 2 minimum-performance pass
+- [ ] Cold start ≤ 2.5 s, notebook open ≤ 1 s, PDF first page ≤ 700 ms, presentation open ≤ 1.5 s.
+- [ ] 300-page PDF and 60-slide deck scroll at ≥ 50 FPS (overlay) with page caches settled.
+- [ ] Built-in slide show holds 60 FPS on the internal 1920×1280 display during transitions (CPU renderer); note any drops.
+- [ ] Ink latency feels identical in notebooks, PDFs and show annotation.
+- [ ] Memory: 8 GB device stays responsive with a notebook, two PDFs and a presentation open.
+
+## 12. NativeWrite PDF
+- [ ] Double-click a PDF (after choosing NativeWrite in Default apps): first page visible ≤ 500 ms with the app running.
+- [ ] 500+ page PDF: scroll end to end, thumbnails fill in, memory stays bounded (overlay working set).
+- [ ] Pen writes on the page immediately; palm rejection as in notebooks; touch scrolls/zooms.
+- [ ] Save → open the same file in Edge and Acrobat Reader: ink visible and printable; reopen in NativeWrite: ink editable (erase/lasso).
+- [ ] Highlight / underline / strike-through selected text; visible in Edge/Acrobat.
+- [ ] Password-protected PDF prompts; wrong password re-prompts.
+- [ ] PDF with JavaScript (e.g. alert on open) does nothing; link to https asks before opening; `/Launch` action ignored.
+- [ ] Print to a real printer and to "Microsoft Print to PDF": sizes correct, ink included.
+- [ ] Two PDFs open in two windows; capture while a PDF is open opens a new annotation window and leaves the PDF untouched.
+
+## 13. NativeWrite Presenter
+- [ ] Open a real-world `.pptx` (corporate template, charts, SmartArt, pictures) — compare each slide with PowerPoint; note differences in `docs/PRESENTATIONS.md`.
+- [ ] Edit text, move/resize shapes with pen, touch and mouse; undo/redo; save; reopen in PowerPoint.
+- [ ] **PowerPoint installed**: Present → PowerPoint show starts on the right display, animations/video play, overlay ink follows slides; Annotate/Interact toggle lets clicks reach video controls; End returns to NativeWrite.
+- [ ] **PowerPoint not installed**: built-in show; transitions/animations smooth at 60/120 Hz; ink on the live slide stays put during animations; per-slide ink returns when going back.
+- [ ] LibreOffice installed, PowerPoint not, engine set to LibreOffice: show starts, overlay aligns with the slide (letterboxing), arrows navigate.
+- [ ] Two displays: show on the projector, presenter view (current/next/notes/timer) on the laptop; writing in presenter view appears on the projector.
+- [ ] Keep annotations → reopen in PowerPoint: ink shapes on the right slides.
+- [ ] Capture during editing adds the screenshot as a new slide.
+- [ ] `.odp` offers LibreOffice/OpenOffice; no engine installed → guidance screen with download links.
+
+## 14. File associations
+- [ ] After install, "Open with" lists NativeWrite for .pdf/.pptx; the existing default (Edge/PowerPoint) is unchanged.
+- [ ] Settings › "Make NativeWrite my default PDF viewer" opens NativeWrite's page in Default apps (Windows 11) or the Default apps list (Windows 10).
+- [ ] Uninstall removes NativeWrite from "Open with" and Default apps; the previous default still works.
+
+## Results so far
+
+| Area | Status |
+|---|---|
+| All of the above | **Not yet run on hardware.** Engine behaviour is covered by automated tests on Linux (PDF ink round-trip, markup, rotation, flatten, progressive open; PPTX edit/save/reopen, show, ink commit). The Windows UI, COM automation, overlay window and printing have only been compiled. |

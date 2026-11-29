@@ -137,3 +137,21 @@ public class PresentTests
         Assert.Equal(3, all.Count);
     }
 }
+
+public class RecentDocumentsTests
+{
+    [Fact]
+    public void TouchRecent_MovesToFront_DedupesCaseInsensitively_AndCaps()
+    {
+        var p = new NativeWrite.Core.Settings.AppPreferences();
+        for (int i = 0; i < 60; i++) p.TouchRecent($@"C:\docs\file{i}.pdf", DocumentKind.Pdf);
+        Assert.Equal(50, p.RecentDocuments.Count);
+        p.TouchRecent(@"C:\DOCS\file30.PDF", DocumentKind.Pdf);
+        Assert.Equal(50, p.RecentDocuments.Count);
+        Assert.Equal(@"C:\DOCS\file30.PDF", p.RecentDocuments[0].Path);
+        Assert.Single(p.RecentDocuments, r => r.Path.Equals(@"c:\docs\file30.pdf", StringComparison.OrdinalIgnoreCase));
+        // Survives the preferences round-trip used by both the app and the capture companion.
+        var back = NativeWrite.Core.Settings.AppPreferences.Deserialize(p.Serialize());
+        Assert.Equal(DocumentKind.Pdf, back.RecentDocuments[0].Kind);
+    }
+}

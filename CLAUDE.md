@@ -1,6 +1,6 @@
 # NativeWrite — engineering guide
 
-Native Windows handwriting app whose UX follows Samsung Notes on Galaxy tablets, adapted to Surface
+Native Windows handwriting app (notebooks, **NativeWrite PDF**, **NativeWrite Presenter**) whose UX follows Samsung Notes on Galaxy tablets, adapted to Surface
 devices, smartboards and desktops. **Priorities, in order: handwriting feel → responsiveness →
 Samsung Notes-like UX.** Every change should be judged against them.
 
@@ -11,6 +11,9 @@ Samsung Notes-like UX.** Every change should be judged against them.
 | `src/NativeWrite.Core` | Ink model + geometry, input routing, document model, undo, page layout/viewport, templates, device profiles, preferences, binary page codec, PNG encoder, perf stats | `net10.0` (any OS) |
 | `src/NativeWrite.Storage` | `.nwnote` files, note library (folders, trash, search, relocation), index cache, autosave, preferences store | `net10.0` |
 | `src/NativeWrite.Export` | PDF writer/exporter (vector ink, true page sizes) | `net10.0` |
+| `src/NativeWrite.Pdf` | PDF engine: vendored PDFStudio core (PDFium interop, scheduler, cache, annotations), `PdfSession`, `/Ink` store | `net10.0` |
+| `src/NativeWrite.Present` | Presentation engine wrapper (`DeckEngine` over `nwdeck`), per-slide annotations, provider selection | `net10.0` |
+| `native/nwdeck` | Rust cdylib: C ABI over unmodified DeckCraft crates (pinned rev, see `docs/DECKCRAFT.md`) | Rust |
 | `src/NativeWrite.Ipc` | Named-pipe protocol between the capture companion and the app | `net10.0` |
 | `src/NativeWrite.App` | WinUI 3 shell, Win2D rendering, editor, panels, library, onboarding, settings | `net10.0-windows10.0.22621` |
 | `src/NativeWrite.Capture` | NativeWrite Capture tray/taskbar companion (pure Win32, AOT-ready) | `net10.0-windows10.0.22621` |
@@ -23,6 +26,7 @@ Samsung Notes-like UX.** Every change should be judged against them.
 ## Build & test
 
 ```bash
+cargo build --release --manifest-path native/nwdeck/Cargo.toml   # needed before the tests (Presenter)
 dotnet test tests/NativeWrite.Tests                       # any OS
 dotnet run -c Release --project bench/NativeWrite.Benchmarks
 dotnet build src/NativeWrite.App                          # compile-check on Linux/macOS too
@@ -73,6 +77,20 @@ real Windows build, x64 and ARM64, and produces installers.
 11. **Only documented Windows APIs.** No Explorer injection or unsupported taskbar hacks. Taskbar
     presence = pinnable Start-menu shortcut for `NativeWriteCapture.exe` + tray icon.
 
+12. **One ink engine for every document kind.** PDFs and presentations open as annotation layers
+    (`NoteDocument.CreateAnnotationLayer`, `Page.ExternalBackground`, `IPageBackgroundProvider`);
+    never build a second ink path. Slide ink is keyed by slide **id**, in slide mm.
+13. **DeckCraft stays unmodified.** Only `native/nwdeck` (C ABI, `abi_version`) talks to it; update by
+    changing the pinned rev (`docs/DECKCRAFT.md`). Keep attribution in `THIRD-PARTY-NOTICES.md`.
+14. **Providers, not hard dependencies.** Slide-show order PowerPoint → built in → DeckCraft app →
+    LibreOffice → OpenOffice with fallback (`ProviderSelector`); only documented automation
+    (COM object model, `--control`, `--show`). Engines load lazily: a PDF never loads nwdeck, a deck
+    never loads PDFium.
+15. **PDF safety.** No JavaScript (non-V8 PDFium, no JS platform), no launch actions, external links
+    only after confirmation. Ink saves as standard `/Ink` annotations (+ `/NWInk` raw samples).
+16. **File associations by registration only** (ProgIDs, OpenWithProgids, Capabilities,
+    RegisteredApplications); the default choice is the user's, via `ms-settings:defaultapps`.
+
 ## Conventions
 
 - C# latest, nullable enabled, file-scoped namespaces. Units: **millimetres** in the document,
@@ -99,6 +117,8 @@ real Windows build, x64 and ARM64, and produces installers.
 
 ## Known limitations / not yet verified on hardware
 
-Runtime behaviour has not been exercised on a Windows device from this repository's development
+Runtime behaviour (including the PDF/Presenter UI, PowerPoint COM, the ink overlay and printing) has not been exercised on a Windows device from this repository's development
 environment (Linux). The full procedure is in `docs/HARDWARE_TESTING.md`. Pen haptics, delegated
-ink trails, Windows Graphics Capture and page-thumbnail virtualisation are on the roadmap.
+ink trails, Windows Graphics Capture and page-thumbnail virtualisation are on the roadmap. The
+built-in show doesn't play media or follow hyperlinks; `.odp`/`.pptm` go to other engines
+(`docs/PRESENTATIONS.md`). Docs: `docs/PDF.md`, `docs/PRESENTATIONS.md`, `docs/FILE_ASSOCIATIONS.md`.

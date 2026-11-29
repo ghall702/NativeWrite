@@ -476,8 +476,10 @@ internal sealed class DeckCraftAppShow : IExternalShowController
 
     public void Dispose()
     {
-        try { _ = CallAsync("app.quit", "{}"); } catch { }
         _tcp?.Dispose();
+        // We started this DeckCraft instance for the show: ask it to close like a user would.
+        try { if (_proc is { HasExited: false }) _proc.CloseMainWindow(); } catch { }
+        _proc?.Dispose();
     }
 }
 

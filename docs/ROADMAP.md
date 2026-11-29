@@ -31,16 +31,32 @@ Status of the initial specification and what comes next. ✅ implemented · 🟡
 - ✅ Library with folders, search, recent, trash; portable library folder; relocation
 - ✅ PDF (vector) and PNG export, `.nwnote` editable format, installer + uninstaller
 - ⏭ Code signing (removes SmartScreen warning); MSIX option for managed school deployment
-- ⏭ PDF import and annotation
+- ✅ PDF import and annotation (NativeWrite PDF, Phase 2)
 
 ## Stage 6 — Testing and optimisation
-- ✅ 47 automated tests, Windows CI for x64/ARM64 installers
+- ✅ 62 automated tests (+7 Rust bridge tests), Windows CI for x64/ARM64 installers
 - ⏭ Execute `docs/HARDWARE_TESTING.md` on Surface + smartboards; tune palm-rejection thresholds
 - ⏭ Input on a background thread (`InputPointerSource`) if UI-thread contention shows in traces
 - ⏭ DirectComposition delegated ink trail (native component) if latency measurements justify it
 - ⏭ Pen haptics on supported pens (Slim Pen 2)
 - ⏭ Thumbnail virtualisation for very large page overviews / libraries
 - ⏭ UI automation tests (WinAppDriver / UIA) for panels and library
+
+## Phase 2 — NativeWrite PDF + NativeWrite Presenter
+- ✅ Unified document architecture (annotation layers over PDF pages / slides, one ink engine)
+- ✅ PDF viewer: progressive open, scheduler + cache, thumbnails, outline, search, text markup,
+  ink saved as standard `/Ink` annotations, flatten, print, PNG/notebook export, passwords, multiple windows
+- ✅ Safe defaults: no PDF JavaScript, no launch actions, confirmed external links
+- ✅ DeckCraft engine bridge (Rust C ABI, pinned upstream, unmodified) with PPTX edit/save
+- ✅ Presenter edit mode, built-in show with transitions/animations, presenter view, per-slide ink, commit to PPTX
+- ✅ External engines: PowerPoint COM, DeckCraft app control channel, LibreOffice/OpenOffice + ink overlay, fallback + guidance
+- ✅ File associations via ProgIDs/OpenWithProgids/Capabilities only; Default apps button
+- ✅ Capture → new slide / separate window beside a PDF; tray "save as image" and "copy to clipboard"
+- 🟡 Hardware verification (Surface Go 2 minimum device, Surface Pro, smartboards) — **not yet run**
+- ⏭ Media playback and clickable hyperlinks in the built-in show (DeckCraft's media crate through the bridge)
+- ⏭ `.odp` and `.pptm` once DeckCraft supports them; PDF form filling, page reordering, redaction
+- ⏭ Show ink from external engines committed automatically (currently kept for the session)
+- ⏭ GPU slide rendering (vello on wgpu) for 4K at 120 Hz
 
 ## Later features (architecture already accommodates)
 - Text boxes and typed notes; shapes recognition; handwriting search (Windows handwriting recognition)

@@ -10,7 +10,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
 ![WinUI](https://img.shields.io/badge/UI-WinUI%203%20%2B%20Win2D-1A1A1C)
 
-**A fast, native note-taking app built for the pen.**<br>
+**A fast, native note-taking, PDF and presentation app built for the pen.**<br>
 The clean, tablet-first feel of Samsung Notes — on Microsoft Surface, pen tablets, classroom smartboards and desktops.
 
 [**Download**](#-download) · [Features](#-features) · [How it works](#-how-it-works) · [Build](#-build-from-source) · [Docs](#-documentation)
@@ -101,6 +101,19 @@ automatic, incremental and crash-safe. No account, no cloud, no internet require
 **PDF** with true A4 dimensions and vector handwriting, **PNG** pages at 300 DPI, or a copy of the
 editable `.nwnote`.
 
+### 📑 NativeWrite PDF
+Open PDFs instantly (the first page shows while the rest loads), then write on them with the same pen as your notes.
+Highlight text, search, use the outline and thumbnails, print, and keep several PDFs open at once. Ink saves as
+**standard PDF annotations**, so Edge and Acrobat show it too. Embedded JavaScript and launch actions
+never run. [More →](docs/PDF.md)
+
+### 🎞️ NativeWrite Presenter
+Open, edit and present PowerPoint decks with the built-in [DeckCraft](https://github.com/storytold/deckcraft)
+engine, with no Office required. You can also present through **PowerPoint**, DeckCraft or LibreOffice when
+they're installed. Write on the live, animating slide in **Annotate** mode, or switch to **Interact** to click
+through. Presenter view goes on your second screen. Ink is kept per slide and can be saved into the deck,
+a PDF or a notebook. [More →](docs/PRESENTATIONS.md)
+
 ## 📥 Download
 
 Grab the latest installer from the [**Windows build**](https://github.com/ghall702/NativeWrite/actions/workflows/windows.yml)
@@ -114,6 +127,10 @@ workflow → newest successful run → *Artifacts*:
 
 Installs per-user without admin rights. Not yet code-signed, so SmartScreen may ask you to confirm.
 Uninstalling never touches your notes.
+
+**PDFs and presentations:** NativeWrite appears in *Open with*. To make it your PDF viewer,
+use Settings › *Make NativeWrite my default PDF viewer*. Windows asks you to confirm, and nothing
+is changed behind your back ([details](docs/FILE_ASSOCIATIONS.md)).
 
 **First steps:** pick your device type → write with the pen → pin *NativeWrite Capture* from the Start
 menu to the taskbar.
@@ -184,7 +201,7 @@ Targets: cold start ≤ 2 s, 60–120 FPS, screenshot → annotation ≤ 1 s. De
 <summary>Windows (full app + installers)</summary>
 
 Requirements: Windows 10 2004+ / 11, .NET 10 SDK, Visual Studio 2022 Build Tools (Windows App SDK
-components), Inno Setup 6.
+components, MSVC for Rust), [Rust](https://rustup.rs) (builds the presentation engine), Inno Setup 6.
 
 ```powershell
 ./build.ps1                          # tests, x64 + ARM64 publish, installers → installer/Output
@@ -197,6 +214,7 @@ dotnet run --project src/NativeWrite.App -p:Platform=x64
 <summary>Any OS (engine, tests, benchmarks, compile-check)</summary>
 
 ```bash
+cargo build --release --manifest-path native/nwdeck/Cargo.toml   # presentation engine
 dotnet test tests/NativeWrite.Tests
 dotnet run -c Release --project bench/NativeWrite.Benchmarks
 dotnet build src/NativeWrite.App          # compiles the WinUI app against the real SDK
@@ -213,6 +231,11 @@ tools/render-showcase.sh                  # regenerates the README images from t
 | [File format](docs/FILE_FORMAT.md) | Library layout and the `.nwnote` format |
 | [Performance](docs/PERFORMANCE.md) | Targets, techniques, benchmark results |
 | [Hardware testing](docs/HARDWARE_TESTING.md) | On-device test procedure (Surface, smartboards, multi-monitor) |
+| [NativeWrite PDF](docs/PDF.md) | PDF features, ink storage, security defaults |
+| [NativeWrite Presenter](docs/PRESENTATIONS.md) | Modes, engines and fallback, compatibility matrix, limitations |
+| [DeckCraft integration](docs/DECKCRAFT.md) | The engine bridge, pinned upstream, how to update |
+| [File associations](docs/FILE_ASSOCIATIONS.md) | What the installer registers and how defaults are chosen |
+| [Third-party notices](THIRD-PARTY-NOTICES.md) | DeckCraft, PDFStudio, PDFium and other licences |
 | [Roadmap](docs/ROADMAP.md) | What's done and what's next |
 
 <div align="center">

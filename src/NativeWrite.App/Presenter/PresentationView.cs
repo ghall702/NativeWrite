@@ -170,9 +170,38 @@ public sealed class PresentationView : Grid, IDocumentView
 
     // ---- Opening ---------------------------------------------------------------------------------
 
+    private static async Task OpenWithImpressAsync(IShell shell, string path)
+    {
+        var impress = ProviderDetection.DetectAll().FirstOrDefault(p => p.Available && p.Kind is ProviderKind.LibreOffice or ProviderKind.OpenOffice);
+        if (impress?.Path is null)
+        {
+            await DependencyGuide.ShowAsync(shell, path, new[] { "NativeWrite's built-in engine can't read OpenDocument (.odp) presentations yet. LibreOffice or OpenOffice can open them, or save the deck as .pptx." });
+            return;
+        }
+        var d = new ContentDialog
+        {
+            Title = "Open in " + impress.Name + "?",
+            Content = "NativeWrite can't edit OpenDocument (.odp) presentations yet. " + impress.Name + " can open or present it; saving it as .pptx lets NativeWrite edit and annotate it.",
+            PrimaryButtonText = "Present", SecondaryButtonText = "Open", CloseButtonText = "Cancel", XamlRoot = shell.XamlRoot,
+        };
+        var r = await d.ShowAsync();
+        if (r == ContentDialogResult.None) return;
+        var psi = new System.Diagnostics.ProcessStartInfo(impress.Path) { UseShellExecute = false };
+        if (r == ContentDialogResult.Primary) psi.ArgumentList.Add(impress.Kind == ProviderKind.OpenOffice ? "-show" : "--show");
+        psi.ArgumentList.Add(path);
+        try { System.Diagnostics.Process.Start(psi); }
+        catch (Exception ex) { Log.Error("Starting Impress failed", ex); }
+    }
+
     /// <summary>Opens (or creates, when <paramref name="path"/> is null) a presentation in the integrated engine.</summary>
     public static async Task<PresentationView?> OpenAsync(IShell shell, string? path, string? template = null)
     {
+        // The integrated engine reads PowerPoint formats only; OpenDocument decks go to Impress.
+        if (path is not null && System.IO.Path.GetExtension(path).Equals(".odp", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenWithImpressAsync(shell, path);
+            return null;
+        }
         if (!DeckEngine.Available)
         {
             // No integrated engine: offer the installed apps instead.
