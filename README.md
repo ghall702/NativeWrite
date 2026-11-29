@@ -1,60 +1,220 @@
-# NativeWrite
+<div align="center">
 
-A fast, native Windows handwriting and note-taking app for Microsoft Surface, pen tablets,
-classroom smartboards and desktops — with the clean, tablet-first feel of Samsung Notes.
+<img src="docs/images/banner.png" alt="NativeWrite — natural handwriting for Windows" width="100%">
 
-- **Natural pen writing**: pressure-sensitive vector ink drawn under the pen tip, palm rejection,
-  fingers scroll and zoom while the pen writes — no mode switching.
-- **Real paper**: A4 pages (portrait/landscape, individual or infinite), 21 templates plus covers,
-  paper colours, vertical / horizontal / two-page scrolling.
-- **Samsung Notes-style tools**: pens (ballpoint, fountain, pencil, marker), highlighter, stroke and
-  area erasers, lasso move/resize/copy, colours, thickness presets, favourites, undo/redo.
-- **One-click screen capture**: pin *NativeWrite Capture* to the taskbar, click it while viewing
-  anything, and the screenshot opens in a note ready to write on.
-- **Your notes are files**: every note is one portable `.nwnote` file (with created/edited dates) in
-  `Documents\NativeWrite` — or any folder you choose. Copy the folder to take everything with you.
-- **Export** to PDF (true A4, vector ink) and PNG.
-- Built for **x64 and ARM64** (Surface Pro with Snapdragon), WinUI 3 + Win2D, no web views.
+<br>
 
-## Install
+[![Windows build](https://github.com/ghall702/NativeWrite/actions/workflows/windows.yml/badge.svg)](https://github.com/ghall702/NativeWrite/actions/workflows/windows.yml)
+[![Engine check](https://github.com/ghall702/NativeWrite/actions/workflows/linux-check.yml/badge.svg)](https://github.com/ghall702/NativeWrite/actions/workflows/linux-check.yml)
+![Platform](https://img.shields.io/badge/Windows%2010%20%7C%2011-x64%20%C2%B7%20ARM64-2F62F0?logo=windows11&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![WinUI](https://img.shields.io/badge/UI-WinUI%203%20%2B%20Win2D-1A1A1C)
 
-Download the installer for your device (`x64` for Intel/AMD, `arm64` for Snapdragon) from the
-latest *Windows build* workflow run artifacts, or build it yourself (below). The app is not yet
-code-signed, so Windows SmartScreen may ask you to confirm.
+**A fast, native note-taking app built for the pen.**<br>
+The clean, tablet-first feel of Samsung Notes — on Microsoft Surface, pen tablets, classroom smartboards and desktops.
 
-## Build
+[**Download**](#-download) · [Features](#-features) · [How it works](#-how-it-works) · [Build](#-build-from-source) · [Docs](#-documentation)
 
-Requirements: Windows 10 2004+ / Windows 11, .NET 10 SDK, Visual Studio 2022 Build Tools with the
-Windows App SDK / Windows 10 SDK components, Inno Setup 6 for installers.
+</div>
 
-```powershell
-./build.ps1                       # tests, x64 + ARM64 publish, installers in installer/Output
-./build.ps1 -Arch arm64 -SkipInstaller
-dotnet run --project src/NativeWrite.App -p:Platform=x64      # run from source
+---
+
+> [!NOTE]
+> **Early development.** The images below are rendered by NativeWrite's own ink engine, template
+> engine and PDF exporter (they are real output, not mockups). Screenshots of the app window will be
+> added once on-device testing on Surface hardware is complete — see the [testing checklist](docs/HARDWARE_TESTING.md).
+
+## ✨ Features
+
+<table>
+<tr>
+<td width="55%"><img src="docs/images/notes.png" alt="Handwritten lecture notes rendered by NativeWrite"></td>
+<td>
+
+### ✍️ Writing that feels like paper
+- Pressure-sensitive **vector ink**, drawn right under the pen tip on a low-latency GPU layer
+- **Rest your palm, scroll with your fingers** — pen writes, one finger scrolls, two fingers zoom. No mode switching
+- Eraser end of the pen erases; the side button is configurable
+- Pressure is never faked on devices that don't report it
+- Strokes stay razor-sharp at any zoom, and in exported PDFs
+
+</td>
+</tr>
+<tr>
+<td>
+
+### 🖊️ The tools you expect
+Ballpoint, fountain pen, pencil, marker and highlighter — each with its own pressure response, colours,
+thickness presets and favourites. Stroke and area erasers, lasso to **move, resize, copy and delete**,
+and unlimited-feeling undo/redo.
+
+Highlighters are filled as one shape, so crossing over your own stroke **never leaves darker patches**.
+
+</td>
+<td><img src="docs/images/pens.png" alt="Ballpoint, fountain pen, pencil, marker and highlighter"></td>
+</tr>
+</table>
+
+### 📄 Real paper, your way
+Genuine **A4 pages** (portrait or landscape, individual or infinite), vertical, horizontal or two-page
+scrolling, eight paper colours plus custom — and 21 templates and 4 covers in a Samsung Notes-style
+**Note style** panel.
+
+<img src="docs/images/templates.png" alt="All built-in templates and covers">
+
+<table>
+<tr>
+<td width="50%">
+
+### 🎨 Any paper colour
+Template lines adapt automatically, so dotted, lined and squared paper stay subtle even on black.
+
+<img src="docs/images/papers.png" alt="The same note on white, cream, pale blue and black paper">
+
+</td>
+<td>
+
+### 🧑‍🏫 Made for classrooms
+A dedicated **smartboard layout**: large controls on a bottom toolbar, big undo/redo, quick colours and
+pages, full-screen **teaching mode**, and drawing with fingers or board pens that report as touch.
+Optimised for 55″–86″ 4K displays.
+
+<img src="docs/images/smartboard.png" alt="Maths lesson on a landscape page">
+
+</td>
+</tr>
+</table>
+
+### 📸 One-click screen capture
+Pin **NativeWrite Capture** to your taskbar. Looking at a webpage, slide or PDF? **Click it once** — the
+screen is captured *before* NativeWrite comes forward, then it opens in a note, locked in place, with your
+pen ready. Also: active window, region, all displays, a tray menu and a global shortcut (`Ctrl+Alt+S`).
+Multi-monitor and mixed-DPI aware, local-only, and protected content stays protected.
+
+### 💾 Your notes are just files
+Every note is **one portable `.nwnote` file** — pages, ink, screenshots, thumbnail and its created/edited
+dates — saved in `Documents\NativeWrite` or any folder you choose. Folders are real folders. Copy the
+library to a new PC or a USB stick and pick it in Settings: everything comes with you. Saving is
+automatic, incremental and crash-safe. No account, no cloud, no internet required.
+
+### 📤 Export
+**PDF** with true A4 dimensions and vector handwriting, **PNG** pages at 300 DPI, or a copy of the
+editable `.nwnote`.
+
+## 📥 Download
+
+Grab the latest installer from the [**Windows build**](https://github.com/ghall702/NativeWrite/actions/workflows/windows.yml)
+workflow → newest successful run → *Artifacts*:
+
+| Your device | Download |
+|---|---|
+| Surface Pro / Laptop with **Snapdragon** (Windows on ARM) | `NativeWrite-installer-arm64` |
+| **Intel or AMD** PC, older Surface devices | `NativeWrite-installer-x64` |
+| No installer, just unzip and run | `NativeWrite-portable-*` |
+
+Installs per-user without admin rights. Not yet code-signed, so SmartScreen may ask you to confirm.
+Uninstalling never touches your notes.
+
+**First steps:** pick your device type → write with the pen → pin *NativeWrite Capture* from the Start
+menu to the taskbar.
+
+## 🧠 How it works
+
+```mermaid
+flowchart LR
+    subgraph Input
+        P[Pen · touch · mouse<br/>WinUI pointer events +<br/>coalesced samples]
+    end
+    subgraph Engine["NativeWrite.Core (any OS, unit-tested)"]
+        R[Input router<br/>palm rejection]
+        G[Stroke geometry<br/>pressure → outline]
+        D[Document model<br/>immutable pages · undo]
+    end
+    subgraph Render["GPU (Win2D)"]
+        W[Wet layer<br/>swap chain, presented<br/>from the pen event]
+        Y[Dry layer<br/>cached pages,<br/>viewport culling]
+    end
+    subgraph Disk
+        N[(.nwnote<br/>incremental,<br/>crash-safe)]
+        F[PDF / PNG]
+    end
+    C[NativeWrite Capture<br/>tray · taskbar] -- named pipe --> D
+    P --> R --> G --> W
+    G --> D --> Y
+    D -- background autosave --> N
+    D --> F
 ```
 
-The engine libraries, tests and benchmarks also build on Linux/macOS (`dotnet test`).
+<details>
+<summary><b>Performance numbers</b></summary>
 
-## Documentation
+Measured with `bench/NativeWrite.Benchmarks` (CPU-side; on-device GPU and latency figures to follow):
 
-- [CLAUDE.md](CLAUDE.md) — architecture decisions, conventions, performance constraints
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, Windows Ink investigation, rendering/latency path
-- [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md) — library layout and the `.nwnote` format
-- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — targets, techniques, benchmark results
-- [docs/HARDWARE_TESTING.md](docs/HARDWARE_TESTING.md) — on-device test procedure
-- [docs/ROADMAP.md](docs/ROADMAP.md) — status and next steps
+| | |
+|---|---|
+| Live ink outline, 1000-sample stroke | ≈ 0.4 ms |
+| Input routing per pen event | 0.1 µs |
+| Background autosave after a stroke (200-page note) | 11.5 ms |
+| Open a 200-page, 20 000-stroke note | 131 ms |
+| Export it to PDF (vector) | 1.7 s |
 
-## Keyboard shortcuts
+Targets: cold start ≤ 2 s, 60–120 FPS, screenshot → annotation ≤ 1 s. Details in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+</details>
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
 
 | Action | Keys |
 |---|---|
-| Undo / Redo | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) |
-| Pen / Highlighter / Eraser / Lasso | P / H / E / L |
-| Copy / Cut / Paste / Duplicate / Delete selection | Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D / Del |
-| Zoom in / out / fit width / fit page | Ctrl+= / Ctrl+- / Ctrl+0 / Ctrl+1 |
-| Next / previous page, add page | PgDn / PgUp, Ctrl+Enter |
-| Teaching mode (full screen) | F11 (Esc to exit) |
-| Export PDF | Ctrl+E |
-| Capture screen | Ctrl+Shift+S in the app, Ctrl+Alt+S anywhere (tray) |
-| New note (library) | Ctrl+N |
-| Performance overlay | Ctrl+Shift+F12 |
+| Undo / Redo | `Ctrl+Z` / `Ctrl+Y` |
+| Pen / Highlighter / Eraser / Lasso | `P` / `H` / `E` / `L` |
+| Copy / Cut / Paste / Duplicate / Delete | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Ctrl+D` / `Del` |
+| Zoom in / out / fit width / fit page | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+1` |
+| Next / previous page · add page | `PgDn` / `PgUp` · `Ctrl+Enter` |
+| Teaching mode | `F11` (`Esc` to exit) |
+| Export PDF | `Ctrl+E` |
+| Capture screen | `Ctrl+Shift+S` in the app · `Ctrl+Alt+S` anywhere |
+| New note (library) | `Ctrl+N` |
+| Performance overlay | `Ctrl+Shift+F12` |
+</details>
+
+## 🛠 Build from source
+
+<details>
+<summary>Windows (full app + installers)</summary>
+
+Requirements: Windows 10 2004+ / 11, .NET 10 SDK, Visual Studio 2022 Build Tools (Windows App SDK
+components), Inno Setup 6.
+
+```powershell
+./build.ps1                          # tests, x64 + ARM64 publish, installers → installer/Output
+./build.ps1 -Arch arm64 -SkipInstaller
+dotnet run --project src/NativeWrite.App -p:Platform=x64
+```
+</details>
+
+<details>
+<summary>Any OS (engine, tests, benchmarks, compile-check)</summary>
+
+```bash
+dotnet test tests/NativeWrite.Tests
+dotnet run -c Release --project bench/NativeWrite.Benchmarks
+dotnet build src/NativeWrite.App          # compiles the WinUI app against the real SDK
+tools/render-showcase.sh                  # regenerates the README images from the engine
+```
+</details>
+
+## 📚 Documentation
+
+| | |
+|---|---|
+| [CLAUDE.md](CLAUDE.md) | Architecture decisions, conventions, performance constraints |
+| [Architecture](docs/ARCHITECTURE.md) | Modules, Windows Ink investigation, rendering & latency path |
+| [File format](docs/FILE_FORMAT.md) | Library layout and the `.nwnote` format |
+| [Performance](docs/PERFORMANCE.md) | Targets, techniques, benchmark results |
+| [Hardware testing](docs/HARDWARE_TESTING.md) | On-device test procedure (Surface, smartboards, multi-monitor) |
+| [Roadmap](docs/ROADMAP.md) | What's done and what's next |
+
+<div align="center">
+<sub>Built natively for Windows with C#, WinUI 3 and Win2D — no web views, no Electron.</sub>
+</div>

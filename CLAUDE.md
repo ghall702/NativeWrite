@@ -16,6 +16,7 @@ Samsung Notes-like UX.** Every change should be judged against them.
 | `src/NativeWrite.Capture` | NativeWrite Capture tray/taskbar companion (pure Win32, AOT-ready) | `net10.0-windows10.0.22621` |
 | `tests/NativeWrite.Tests` | xUnit tests for all `net10.0` libraries | any OS |
 | `bench/NativeWrite.Benchmarks` | CPU hot-path benchmarks | any OS |
+| `tools/` | README showcase renderer (real engine output → `docs/images`, run `tools/render-showcase.sh`) | any OS |
 | `installer/` + `build.ps1` | Inno Setup installer, publish script | Windows |
 | `docs/` | Architecture, file format, performance, hardware testing, roadmap | — |
 

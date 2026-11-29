@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(NwLibTfm)</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NativeWrite.Core\NativeWrite.Core.csproj" />
+    <ProjectReference Include="..\..\src\NativeWrite.Export\NativeWrite.Export.csproj" />
+  </ItemGroup>
+</Project>
