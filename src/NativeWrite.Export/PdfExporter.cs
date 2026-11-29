@@ -186,10 +186,25 @@ internal sealed class ContentBuilder
     public void StrokeColor(ArgbColor c) => Op($"{PdfExporter.F(c.R / 255f)} {PdfExporter.F(c.G / 255f)} {PdfExporter.F(c.B / 255f)} RG");
     public void Polygon(Vector2[] pts)
     {
-        _sb.Append(PdfExporter.F(pts[0].X)).Append(' ').Append(PdfExporter.F(pts[0].Y)).Append(" m\n");
-        for (int i = 1; i < pts.Length; i++)
-            _sb.Append(PdfExporter.F(pts[i].X)).Append(' ').Append(PdfExporter.F(pts[i].Y)).Append(" l\n");
+        // Hot path: fixed-point (0.01 mm) formatting without culture/allocation overhead.
+        Num(pts[0].X); _sb.Append(' '); Num(pts[0].Y); _sb.Append(" m\n");
+        for (int i = 1; i < pts.Length; i++) { Num(pts[i].X); _sb.Append(' '); Num(pts[i].Y); _sb.Append(" l\n"); }
         _sb.Append("h\n");
+    }
+
+    private void Num(float v)
+    {
+        int q = (int)MathF.Round(v * 100);
+        if (q < 0) { _sb.Append('-'); q = -q; }
+        _sb.Append(q / 100);
+        int frac = q % 100;
+        if (frac != 0)
+        {
+            _sb.Append('.');
+            if (frac < 10) _sb.Append('0').Append(frac);
+            else if (frac % 10 == 0) _sb.Append(frac / 10);
+            else _sb.Append(frac);
+        }
     }
     public override string ToString() => _sb.ToString();
 }

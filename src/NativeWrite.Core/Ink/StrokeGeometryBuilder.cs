@@ -34,7 +34,8 @@ public static class StrokeGeometryBuilder
     public static StrokeOutline Build(Stroke stroke) =>
         Build(stroke.Points, stroke.Style, stroke.HasPressure);
 
-    public static StrokeOutline Build(ReadOnlySpan<InkPoint> raw, StrokeStyle style, bool hasPressure)
+    /// <param name="simplify">Remove near-collinear vertices (committed strokes). Live strokes skip it.</param>
+    public static StrokeOutline Build(ReadOnlySpan<InkPoint> raw, StrokeStyle style, bool hasPressure, bool simplify = true)
     {
         int version = _settingsVersion;
         var behavior = ToolBehavior.For(style.Tool);
@@ -165,6 +166,11 @@ public static class StrokeGeometryBuilder
             return new StrokeOutline(dot, RectF.FromPoints(dot), opacity, version);
         }
 
+        if (simplify)
+        {
+            left = Simplify(left, SimplifyTolerance);
+            right = Simplify(right, SimplifyTolerance);
+        }
         var poly = new List<Vector2>(left.Count + right.Count + 64);
         poly.AddRange(left);
         // End cap.
@@ -179,6 +185,31 @@ public static class StrokeGeometryBuilder
 
         var arr = poly.ToArray();
         return new StrokeOutline(arr, RectF.FromPoints(arr), opacity, version);
+    }
+
+    /// <summary>Maximum deviation removed by simplification: 6 µm (0.2 px at 8× zoom), invisible even at maximum zoom.</summary>
+    public const float SimplifyTolerance = 0.006f;
+
+    /// <summary>
+    /// Linear-time simplification: a vertex is dropped when it lies within the tolerance of the
+    /// segment joining the last kept vertex and the next vertex. Interpolation produces many nearly
+    /// collinear vertices; dropping them shrinks GPU paths, PDF output and memory.
+    /// </summary>
+    internal static List<Vector2> Simplify(List<Vector2> pts, float tolerance)
+    {
+        int n = pts.Count;
+        if (n < 8) return pts;
+        float tol2 = tolerance * tolerance;
+        var result = new List<Vector2>(n / 2) { pts[0] };
+        var last = pts[0];
+        for (int i = 1; i < n - 1; i++)
+        {
+            if (GeometryMath.DistanceSqToSegment(pts[i], last, pts[i + 1]) <= tol2) continue;
+            result.Add(pts[i]);
+            last = pts[i];
+        }
+        result.Add(pts[n - 1]);
+        return result;
     }
 
     private static float WidthAt(float nominal, ToolBehavior b, bool hasPressure, float pressure)

@@ -1,5 +1,12 @@
 <Solution>
+  <Folder Name="/bench/">
+    <Project Path="bench/NativeWrite.Benchmarks/NativeWrite.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/src/">
+    <Project Path="src/NativeWrite.App/NativeWrite.App.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/NativeWrite.Capture/NativeWrite.Capture.csproj" />
     <Project Path="src/NativeWrite.Core/NativeWrite.Core.csproj" />
     <Project Path="src/NativeWrite.Export/NativeWrite.Export.csproj" />
     <Project Path="src/NativeWrite.Ipc/NativeWrite.Ipc.csproj" />

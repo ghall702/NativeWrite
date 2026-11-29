@@ -1,0 +1,211 @@
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using NativeWrite.App.Controls;
+using NativeWrite.App.Platform;
+using NativeWrite.App.Services;
+using NativeWrite.App.Shell;
+using NativeWrite.Core.Ink;
+using NativeWrite.Core.Input;
+using NativeWrite.Core.Profiles;
+using NativeWrite.Core.Settings;
+using NativeWrite.Storage;
+
+namespace NativeWrite.App.SettingsUi;
+
+public sealed class SettingsView : Grid
+{
+    private readonly MainWindow _shell;
+    private readonly AppPreferences _p;
+    private readonly Action _close;
+    private readonly TextBlock _libraryPath;
+
+    public SettingsView(MainWindow shell, Action close)
+    {
+        _shell = shell;
+        _p = shell.Prefs;
+        _close = close;
+        Background = new SolidColorBrush(Theme.Workspace);
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var header = new Grid { Height = 52, Background = new SolidColorBrush(Theme.Surface), Padding = new Thickness(4, 0, 0, 0) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(shell.CaptionButtonsWidth) });
+        var back = new ToolButton(Glyphs.Back, "Back", 44, 16);
+        back.Click += (_, _) => { _shell.SavePreferences(); _close(); };
+        header.Children.Add(back);
+        var title = Theme.Text("Settings", 18, bold: true); title.Margin = new Thickness(8, 0, 0, 0);
+        SetColumn(title, 1); header.Children.Add(title);
+        var drag = new Border { Background = new SolidColorBrush(Colors.Transparent) };
+        SetColumn(drag, 2); header.Children.Add(drag);
+        Children.Add(header);
+        Loaded += (_, _) => shell.SetTitleBarDragRegion(drag);
+
+        var body = new StackPanel { Spacing = 16, MaxWidth = 760, Padding = new Thickness(24, 20, 24, 48) };
+
+        // ---- Device ----
+        var device = Section(body, "Device");
+        var profile = new RadioButtons { Header = "Device type" };
+        foreach (var k in new[] { DeviceProfileKind.Tablet, DeviceProfileKind.Smartboard, DeviceProfileKind.Desktop }) profile.Items.Add(DeviceProfile.For(k).DisplayName);
+        profile.SelectedIndex = (int)_p.Profile;
+        profile.SelectionChanged += (_, _) => { _p.Profile = (DeviceProfileKind)profile.SelectedIndex; Changed("Layout updates when you reopen a note."); };
+        device.Children.Add(profile);
+        var hw = HardwareDetector.Detect();
+        var (rec, why) = ProfileRecommender.Recommend(hw);
+        device.Children.Add(Note($"Recommended for this device: {DeviceProfile.For(rec).DisplayName} ({why})."));
+
+        var left = new ToggleSwitch { Header = "Left-handed layout", IsOn = _p.Handedness == Handedness.Left };
+        left.Toggled += (_, _) => { _p.Handedness = left.IsOn ? Handedness.Left : Handedness.Right; Changed(); };
+        device.Children.Add(left);
+
+        var scale = new Slider { Header = "Toolbar size", Minimum = 0.8, Maximum = 1.6, StepFrequency = 0.1, Value = _p.ToolbarScale, MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left };
+        scale.ValueChanged += (_, e) => { _p.ToolbarScale = e.NewValue; Changed(); };
+        device.Children.Add(scale);
+
+        var placement = new ComboBox { Header = "Toolbar position", Items = { "Automatic", "Top", "Bottom" }, SelectedIndex = _p.ToolbarPlacement is null ? 0 : (int)_p.ToolbarPlacement + 1 };
+        placement.SelectionChanged += (_, _) => { _p.ToolbarPlacement = placement.SelectedIndex == 0 ? null : (ToolbarPlacement)(placement.SelectedIndex - 1); Changed(); };
+        device.Children.Add(placement);
+
+        // ---- Pen & touch ----
+        var input = Section(body, "Pen and touch");
+        var profileInput = DeviceProfile.For(_p.Profile).Input;
+        var finger = new ToggleSwitch { Header = "Draw with finger (for devices without an active pen, and smartboard pens that act as touch)", IsOn = _p.FingerDrawing ?? profileInput.TouchDraws };
+        finger.Toggled += (_, _) => { _p.FingerDrawing = finger.IsOn; Changed(); };
+        input.Children.Add(finger);
+        var mouse = new ToggleSwitch { Header = "Draw with mouse (otherwise the mouse scrolls)", IsOn = _p.MouseDrawing ?? profileInput.MouseDraws };
+        mouse.Toggled += (_, _) => { _p.MouseDrawing = mouse.IsOn; Changed(); };
+        input.Children.Add(mouse);
+        var barrel = new ComboBox { Header = "Pen side button", Items = { "Does nothing", "Erases while held", "Selects while held" }, SelectedIndex = (int)_p.BarrelButton };
+        barrel.SelectionChanged += (_, _) => { _p.BarrelButton = (BarrelButtonAction)barrel.SelectedIndex; Changed(); };
+        input.Children.Add(barrel);
+        var curve = new ComboBox { Header = "Pressure sensitivity", Items = { "Soft (light touch)", "Normal", "Firm" }, SelectedIndex = _p.PressureCurve switch { "soft" => 0, "firm" => 2, _ => 1 } };
+        curve.SelectionChanged += (_, _) =>
+        {
+            _p.PressureCurve = curve.SelectedIndex switch { 0 => "soft", 2 => "firm", _ => "normal" };
+            StrokeGeometryBuilder.PressureCurve = PressureCurve.FromPreset(_p.PressureCurve);
+            Changed();
+        };
+        input.Children.Add(curve);
+        input.Children.Add(Note("Pressure is only used when your pen reports it — NativeWrite never simulates pressure. Palm rejection ignores touches while your pen is writing or hovering."));
+
+        // ---- Library ----
+        var lib = Section(body, "Notes library");
+        _libraryPath = Theme.Text(shell.Library.Root, 14);
+        _libraryPath.TextWrapping = TextWrapping.Wrap;
+        lib.Children.Add(Note("All notes are saved as .nwnote files in this folder (with their created and edited dates). Copy the folder to take your notes to another computer, then choose it here."));
+        lib.Children.Add(_libraryPath);
+        var libButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var moveLib = new Button { Content = "Move library…" };
+        moveLib.Click += async (_, _) => await MoveLibraryAsync();
+        var useLib = new Button { Content = "Use a different folder…" };
+        useLib.Click += async (_, _) =>
+        {
+            var folder = await Pickers.PickFolderAsync(shell.Hwnd);
+            if (folder is null) return;
+            await _shell.ShowLibraryAsync();
+            _shell.ChangeLibrary(folder);
+            _libraryPath.Text = _shell.Library.Root;
+        };
+        var openLib = new Button { Content = "Open in File Explorer" };
+        openLib.Click += (_, _) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_shell.Library.Root) { UseShellExecute = true });
+        libButtons.Children.Add(moveLib); libButtons.Children.Add(useLib); libButtons.Children.Add(openLib);
+        lib.Children.Add(libButtons);
+
+        // ---- Screenshots ----
+        var cap = Section(body, "Screen capture");
+        var dest = new RadioButtons { Header = "Put screenshots in", Items = { "A new note", "The note that's open" }, SelectedIndex = (int)_p.ScreenshotDestination };
+        dest.SelectionChanged += (_, _) => { _p.ScreenshotDestination = (ScreenshotDestination)dest.SelectedIndex; Changed(); };
+        cap.Children.Add(dest);
+        var layout = new RadioButtons { Header = "Screenshot layout", Items = { "Fit on an A4 page", "Page shaped like the screenshot (best for widescreen content)" }, SelectedIndex = (int)_p.ScreenshotLayout };
+        layout.SelectionChanged += (_, _) => { _p.ScreenshotLayout = (ScreenshotLayout)layout.SelectedIndex; Changed(); };
+        cap.Children.Add(layout);
+        var mode = new ComboBox { Header = "Single-click capture takes", Items = { "The display I'm using", "The active window", "A region I select", "All displays" }, SelectedIndex = (int)_p.DefaultCaptureMode };
+        mode.SelectionChanged += (_, _) => { _p.DefaultCaptureMode = (CaptureMode)mode.SelectedIndex; Changed(); };
+        cap.Children.Add(mode);
+        var hotkey = new TextBox { Header = "Keyboard shortcut", Text = _p.CaptureHotkey, MaxWidth = 240, HorizontalAlignment = HorizontalAlignment.Left };
+        hotkey.LostFocus += (_, _) => { _p.CaptureHotkey = hotkey.Text.Trim(); Changed("The new shortcut takes effect when NativeWrite Capture restarts."); };
+        cap.Children.Add(hotkey);
+        var autostart = new ToggleSwitch { Header = "Start NativeWrite Capture with Windows (tray icon)", IsOn = _p.StartCaptureWithWindows };
+        autostart.Toggled += (_, _) => { _p.StartCaptureWithWindows = autostart.IsOn; ShellIntegration.SetCaptureAutostart(autostart.IsOn); Changed(); };
+        cap.Children.Add(autostart);
+        cap.Children.Add(Note("Tip: pin \"NativeWrite Capture\" from the Start menu to your taskbar — one click captures your screen and opens it ready to write on. Captures stay on this computer."));
+
+        // ---- Accessibility & performance ----
+        var a11y = Section(body, "Accessibility and performance");
+        var motion = new ComboBox { Header = "Animations", Items = { "Follow Windows setting", "Reduce motion", "Full animations" }, SelectedIndex = _p.ReduceMotion is null ? 0 : _p.ReduceMotion.Value ? 1 : 2 };
+        motion.SelectionChanged += (_, _) =>
+        {
+            _p.ReduceMotion = motion.SelectedIndex switch { 1 => true, 2 => false, _ => null };
+            Theme.ReduceMotion = _p.ReduceMotion ?? !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+            Changed();
+        };
+        a11y.Children.Add(motion);
+        var perf = new ToggleSwitch { Header = "Show performance overlay in notes (Ctrl+Shift+F12)", IsOn = _p.ShowPerformanceOverlay };
+        perf.Toggled += (_, _) => { _p.ShowPerformanceOverlay = perf.IsOn; Changed(); };
+        a11y.Children.Add(perf);
+
+        // ---- About ----
+        var about = Section(body, "About");
+        about.Children.Add(Note($"NativeWrite {NoteFile.AppVersion} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · note format v{NoteFile.FormatVersion}"));
+        about.Children.Add(Note($"Device settings and logs: {AppPaths.AppData}"));
+
+        SetRow(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } is var sv ? sv : sv, 1);
+        Children.Add(sv);
+    }
+
+    private static StackPanel Section(Panel parent, string title)
+    {
+        var card = new StackPanel { Spacing = 12 };
+        var border = new Border { Background = new SolidColorBrush(Theme.Surface), CornerRadius = new CornerRadius(18), Padding = new Thickness(20), Child = card };
+        card.Children.Add(Theme.Text(title, 16, bold: true));
+        parent.Children.Add(border);
+        return card;
+    }
+
+    private static TextBlock Note(string text)
+    {
+        var t = Theme.Text(text, 13, color: Theme.TextSecondary);
+        t.TextWrapping = TextWrapping.Wrap;
+        return t;
+    }
+
+    private void Changed(string? info = null)
+    {
+        _shell.SavePreferences();
+    }
+
+    private async Task MoveLibraryAsync()
+    {
+        var target = await Pickers.PickFolderAsync(_shell.Hwnd);
+        if (target is null) return;
+        var newRoot = Path.Combine(target, "NativeWrite");
+        var progress = new ProgressBar { Minimum = 0, Maximum = 1, Width = 320 };
+        var dialog = new ContentDialog
+        {
+            Title = "Moving your notes",
+            Content = new StackPanel { Spacing = 12, Children = { Theme.Text($"Copying to {newRoot}…", 14), progress } },
+            XamlRoot = XamlRoot,
+        };
+        await _shell.ShowLibraryAsync(); // closes the open note so every file can be copied
+        _ = dialog.ShowAsync();
+        try
+        {
+            var result = await LibraryRelocator.MoveAsync(_shell.Library.Root, newRoot, deleteOriginal: true,
+                new Progress<double>(v => progress.Value = v));
+            _shell.ChangeLibrary(result.NewRoot);
+            _libraryPath.Text = result.NewRoot;
+            dialog.Hide();
+            await _shell.ShowMessageAsync("Library moved", $"{result.FilesCopied} file(s) moved to {result.NewRoot}.");
+        }
+        catch (Exception ex)
+        {
+            dialog.Hide();
+            Log.Error("Library move failed", ex);
+            await _shell.ShowMessageAsync("Couldn't move the library", ex.Message + "\nYour notes are still in the original folder.");
+        }
+    }
+}

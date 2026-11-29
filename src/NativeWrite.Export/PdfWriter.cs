@@ -32,7 +32,7 @@ internal sealed class PdfWriter
         if (compress)
         {
             using var ms = new MemoryStream();
-            using (var z = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true)) z.Write(data);
+            using (var z = new ZLibStream(ms, data.Length > 1 << 20 ? CompressionLevel.Fastest : CompressionLevel.Optimal, leaveOpen: true)) z.Write(data);
             payload = ms.ToArray();
             filter = " /Filter /FlateDecode";
         }

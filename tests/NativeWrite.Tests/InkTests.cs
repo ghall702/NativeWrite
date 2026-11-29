@@ -11,7 +11,7 @@ public class InkTests
     {
         var s = TestUtil.Line(10, 10, 60, 30);
         var o = s.Outline;
-        Assert.True(o.Polygon.Length > 20);
+        Assert.True(o.Polygon.Length >= 12); // caps + simplified straight sides
         // Every sample lies inside the filled outline.
         foreach (var p in s.Points)
             Assert.True(GeometryMath.PointInPolygon(o.Polygon, p.Position) || MinDist(o.Polygon, p.Position) < 0.05f);
