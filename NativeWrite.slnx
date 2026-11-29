@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NativeWrite.Core/NativeWrite.Core.csproj" />
+    <Project Path="src/NativeWrite.Export/NativeWrite.Export.csproj" />
+    <Project Path="src/NativeWrite.Ipc/NativeWrite.Ipc.csproj" />
+    <Project Path="src/NativeWrite.Storage/NativeWrite.Storage.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NativeWrite.Tests/NativeWrite.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,119 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using NativeWrite.Core.Document;
+using NativeWrite.Core.Ink;
+using NativeWrite.Core.Input;
+using NativeWrite.Core.Profiles;
+
+namespace NativeWrite.Core.Settings;
+
+public sealed record ToolState(ArgbColor Color, float WidthMm, float Opacity);
+
+public enum ScreenshotDestination { NewNote = 0, CurrentNote = 1 }
+public enum ScreenshotLayout { FitToA4 = 0, MatchScreenshot = 1 }
+public enum CaptureMode { CurrentDisplay = 0, ActiveWindow = 1, Region = 2, AllDisplays = 3 }
+
+/// <summary>
+/// Per-device application preferences (stored in %LocalAppData%, not in the portable library,
+/// because device profile and paths are specific to this machine).
+/// </summary>
+public sealed class AppPreferences
+{
+    public int Version { get; set; } = 1;
+    public bool OnboardingComplete { get; set; }
+    public DeviceProfileKind Profile { get; set; } = DeviceProfileKind.Tablet;
+    public Handedness Handedness { get; set; } = Handedness.Right;
+    /// <summary>Extra toolbar scale on top of the profile (accessibility), 0.8 – 1.6.</summary>
+    public double ToolbarScale { get; set; } = 1.0;
+    /// <summary>Overrides; null = use profile default.</summary>
+    public bool? FingerDrawing { get; set; }
+    public bool? MouseDrawing { get; set; }
+    public ToolbarPlacement? ToolbarPlacement { get; set; }
+    public BarrelButtonAction BarrelButton { get; set; } = BarrelButtonAction.Eraser;
+    public string PressureCurve { get; set; } = "normal";
+    /// <summary>Library root. Null = default (Documents\NativeWrite).</summary>
+    public string? LibraryPath { get; set; }
+
+    public ToolKind ActiveTool { get; set; } = ToolKind.Ballpoint;
+    public ToolKind LastPenTool { get; set; } = ToolKind.Ballpoint;
+    public ToolKind LastEraser { get; set; } = ToolKind.StrokeEraser;
+    public float EraserSizeMm { get; set; } = 6f;
+    public bool LassoSelectsImages { get; set; } = true;
+    public Dictionary<ToolKind, ToolState> Tools { get; set; } = DefaultTools();
+    public List<ArgbColor> QuickColors { get; set; } = new()
+    {
+        ArgbColor.FromRgb(0x1A1A1A), ArgbColor.FromRgb(0x2463EB), ArgbColor.FromRgb(0xE5383B),
+        ArgbColor.FromRgb(0x2A9D4B), ArgbColor.FromRgb(0xF4A100), ArgbColor.FromRgb(0x8E44AD),
+    };
+    public List<float> WidthPresetsMm { get; set; } = new() { 0.3f, 0.6f, 1.2f };
+    public List<StrokeStyle> FavoritePens { get; set; } = new();
+
+    public ScreenshotDestination ScreenshotDestination { get; set; } = ScreenshotDestination.NewNote;
+    public ScreenshotLayout ScreenshotLayout { get; set; } = ScreenshotLayout.FitToA4;
+    public CaptureMode DefaultCaptureMode { get; set; } = CaptureMode.CurrentDisplay;
+    /// <summary>Global hotkey, e.g. "Ctrl+Alt+S".</summary>
+    public string CaptureHotkey { get; set; } = "Ctrl+Alt+S";
+    public bool StartCaptureWithWindows { get; set; }
+
+    public PageSettings DefaultPageSettings { get; set; } = PageSettings.Default;
+    /// <summary>Null = follow the Windows "animation effects" setting.</summary>
+    public bool? ReduceMotion { get; set; }
+    public bool ShowPerformanceOverlay { get; set; }
+
+    public string? LastOpenNotePath { get; set; }
+    public bool CleanShutdown { get; set; } = true;
+
+    public static Dictionary<ToolKind, ToolState> DefaultTools() => new()
+    {
+        [ToolKind.Ballpoint] = new(ArgbColor.FromRgb(0x1A1A1A), 0.5f, 1f),
+        [ToolKind.Fountain] = new(ArgbColor.FromRgb(0x1B2A6B), 0.8f, 1f),
+        [ToolKind.Pencil] = new(ArgbColor.FromRgb(0x3C3C3C), 0.45f, 0.85f),
+        [ToolKind.Marker] = new(ArgbColor.FromRgb(0xE5383B), 1.6f, 1f),
+        [ToolKind.Highlighter] = new(ArgbColor.FromRgb(0xFFE14D), 5f, 0.38f),
+    };
+
+    public ToolState GetTool(ToolKind kind) =>
+        Tools.TryGetValue(kind, out var s) ? s : DefaultTools().GetValueOrDefault(kind, new(ArgbColor.Black, 0.5f, 1f));
+
+    public StrokeStyle StyleFor(ToolKind kind)
+    {
+        var t = GetTool(kind);
+        return new StrokeStyle(kind, t.Color, t.WidthMm, t.Opacity);
+    }
+
+    public InputSettings BuildInputSettings()
+    {
+        var p = DeviceProfile.For(Profile).Input;
+        return p with
+        {
+            TouchDraws = FingerDrawing ?? p.TouchDraws,
+            MouseDraws = MouseDrawing ?? p.MouseDraws,
+            BarrelButton = BarrelButton,
+        };
+    }
+
+    public string Serialize() => JsonSerializer.Serialize(this, PreferencesJsonContext.Default.AppPreferences);
+
+    public static AppPreferences Deserialize(string json)
+    {
+        var p = JsonSerializer.Deserialize(json, PreferencesJsonContext.Default.AppPreferences) ?? new AppPreferences();
+        // Fill in tools added in newer versions.
+        foreach (var (k, v) in DefaultTools()) p.Tools.TryAdd(k, v);
+        return p;
+    }
+}
+
+public sealed class ArgbColorJsonConverter : JsonConverter<ArgbColor>
+{
+    public override ArgbColor Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        ArgbColor.Parse(reader.GetString() ?? "#FF000000");
+    public override void Write(Utf8JsonWriter writer, ArgbColor value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true,
+    Converters = new[] { typeof(ArgbColorJsonConverter) })]
+[JsonSerializable(typeof(AppPreferences))]
+[JsonSerializable(typeof(PageSettings))]
+[JsonSerializable(typeof(ViewState))]
+public partial class PreferencesJsonContext : JsonSerializerContext { }
