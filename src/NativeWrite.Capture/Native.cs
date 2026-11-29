@@ -119,6 +119,16 @@ internal static unsafe partial class Native
     [LibraryImport("dwmapi.dll")] public static partial int DwmGetWindowAttribute(nint hwnd, int attr, out RECT value, int size);
     [LibraryImport("shcore.dll")] public static partial int GetDpiForMonitor(nint mon, int type, out uint dx, out uint dy);
     [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool Shell_NotifyIcon(uint msg, ref NOTIFYICONDATAW data);
+    // Clipboard (CF_DIB). Documented: the system owns the global memory after SetClipboardData succeeds.
+    public const uint CF_DIB = 8, GMEM_MOVEABLE = 0x0002;
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool OpenClipboard(nint owner);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool CloseClipboard();
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool EmptyClipboard();
+    [LibraryImport("user32.dll")] public static partial nint SetClipboardData(uint format, nint mem);
+    [LibraryImport("kernel32.dll")] public static partial nint GlobalAlloc(uint flags, nuint bytes);
+    [LibraryImport("kernel32.dll")] public static partial nint GlobalLock(nint mem);
+    [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GlobalUnlock(nint mem);
+    [LibraryImport("kernel32.dll")] public static partial nint GlobalFree(nint mem);
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")] public static partial nint GetModuleHandle(nint name);
 
     public static string ClassName(nint hwnd)

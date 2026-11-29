@@ -25,6 +25,29 @@ internal static class CaptureImporter
         }
 
         var prefs = shell.Prefs;
+        // Presenting or editing slides: the screenshot becomes a new slide after the current one.
+        if (shell.CurrentDocument is Presenter.PresentationView deck)
+        {
+            try
+            {
+                deck.InsertScreenshot(pngPath, newSlide: true);
+                deck.Toast("Screenshot added as a new slide.");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Inserting screenshot into the presentation failed", ex);
+                await shell.ShowMessageAsync("Screenshot", "The screenshot couldn't be added to this presentation.");
+            }
+            try { File.Delete(pngPath); } catch { }
+            Log.Info($"Screenshot ready for annotation: {sw.ElapsedMilliseconds} ms in app, {(DateTime.UtcNow - capturedUtc).TotalMilliseconds:0} ms since capture");
+            return;
+        }
+        // A PDF stays open: annotate the screenshot in a new window next to it.
+        if (shell.CurrentDocument is not null && shell.CurrentEditor is null)
+        {
+            new MainWindow(new LaunchRequest(null, pngPath, null), secondary: true).Activate();
+            return;
+        }
         var editor = shell.CurrentEditor;
         if (prefs.ScreenshotDestination == ScreenshotDestination.CurrentNote && editor is not null)
         {

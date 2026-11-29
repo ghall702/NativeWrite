@@ -54,4 +54,14 @@
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Integrated presentation engine (native/nwdeck). build.ps1 builds it per architecture with cargo;
+       a local "cargo build --release" is picked up for development builds. -->
+  <PropertyGroup>
+    <NwDeckTriple Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</NwDeckTriple>
+    <NwDeckTriple Condition="'$(NwDeckTriple)' == ''">x86_64-pc-windows-msvc</NwDeckTriple>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\..\native\nwdeck\target\$(NwDeckTriple)\release\nwdeck.dll" Condition="Exists('..\..\native\nwdeck\target\$(NwDeckTriple)\release\nwdeck.dll')" Link="nwdeck.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\native\nwdeck\target\release\nwdeck.dll" Condition="!Exists('..\..\native\nwdeck\target\$(NwDeckTriple)\release\nwdeck.dll') And Exists('..\..\native\nwdeck\target\release\nwdeck.dll')" Link="nwdeck.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -14,6 +14,16 @@ internal static class Pickers
         return f?.Path;
     }
 
+    /// <summary>Notebooks, PDFs and presentations.</summary>
+    public static async Task<string?> PickDocumentAsync(nint hwnd)
+    {
+        var p = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        foreach (var ext in new[] { ".pdf", ".pptx", ".ppt", ".ppsx", ".pps", ".potx", ".odp", ".nwnote" }) p.FileTypeFilter.Add(ext);
+        WinRT.Interop.InitializeWithWindow.Initialize(p, hwnd);
+        var f = await p.PickSingleFileAsync();
+        return f?.Path;
+    }
+
     public static async Task<string?> PickSaveAsync(nint hwnd, string suggestedName, string label, string extension)
     {
         var p = new FileSavePicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary, SuggestedFileName = suggestedName };

@@ -9,5 +9,13 @@
     <ProjectReference Include="..\..\src\NativeWrite.Core\NativeWrite.Core.csproj" />
     <ProjectReference Include="..\..\src\NativeWrite.Storage\NativeWrite.Storage.csproj" />
     <ProjectReference Include="..\..\src\NativeWrite.Export\NativeWrite.Export.csproj" />
+    <ProjectReference Include="..\..\src\NativeWrite.Pdf\NativeWrite.Pdf.csproj" />
+    <ProjectReference Include="..\..\src\NativeWrite.Present\NativeWrite.Present.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="bblanchon.PDFium.Linux" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
+    <None Include="..\..\native\nwdeck\target\release\libnwdeck.so" Condition="Exists('..\..\native\nwdeck\target\release\libnwdeck.so')" Link="libnwdeck.so" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\native\nwdeck\target\release\nwdeck.dll" Condition="Exists('..\..\native\nwdeck\target\release\nwdeck.dll')" Link="nwdeck.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -12,6 +12,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/nwdeck/target
+          key: nwdeck-${{ runner.os }}-${{ hashFiles('native/nwdeck/Cargo.lock') }}
+      - name: Build and test the integrated presentation engine (nwdeck)
+        run: |
+          cargo build --release --locked --manifest-path native/nwdeck/Cargo.toml
+          cargo test --release --locked --manifest-path native/nwdeck/Cargo.toml
       - name: Tests
         run: dotnet test tests/NativeWrite.Tests/NativeWrite.Tests.csproj -c Release
       - name: Compile-check the Windows app and companion (no packaging)

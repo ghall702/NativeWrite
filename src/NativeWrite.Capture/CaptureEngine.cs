@@ -136,4 +136,43 @@ internal static unsafe class CaptureEngine
         Program.Trace($"Encoded {img.Width}x{img.Height} PNG in {sw.ElapsedMilliseconds} ms");
         return path;
     }
+
+    /// <summary>Saves a capture as a PNG in Pictures\NativeWrite Screenshots (no annotation step).</summary>
+    public static string SaveToPictures(CapturedImage img)
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "NativeWrite Screenshots");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, $"Screenshot {DateTime.Now:yyyy-MM-dd HHmmss}.png");
+        for (int i = 2; File.Exists(path); i++) path = Path.Combine(dir, $"Screenshot {DateTime.Now:yyyy-MM-dd HHmmss} ({i}).png");
+        using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+            PngEncoder.EncodeBgra(fs, img.Bgra, img.Width, img.Height, img.Width * 4);
+        return path;
+    }
+
+    /// <summary>Puts a capture on the clipboard as a 32-bit bottom-up DIB.</summary>
+    public static bool CopyToClipboard(CapturedImage img, nint owner)
+    {
+        int stride = img.Width * 4, size = 40 + stride * img.Height;
+        nint mem = Native.GlobalAlloc(Native.GMEM_MOVEABLE, (nuint)size);
+        if (mem == 0) return false;
+        byte* p = (byte*)Native.GlobalLock(mem);
+        var h = (int*)p;
+        h[0] = 40; h[1] = img.Width; h[2] = img.Height; // positive height = bottom-up
+        ((ushort*)p)[6] = 1; ((ushort*)p)[7] = 32;
+        h[4] = 0; h[5] = stride * img.Height; h[6] = h[7] = 2835; h[8] = h[9] = 0;
+        fixed (byte* src = img.Bgra)
+            for (int y = 0; y < img.Height; y++)
+            {
+                byte* row = p + 40 + (long)(img.Height - 1 - y) * stride;
+                Buffer.MemoryCopy(src + (long)y * stride, row, stride, stride);
+                for (int x = 0; x < img.Width; x++) row[x * 4 + 3] = 255; // opaque
+            }
+        Native.GlobalUnlock(mem);
+        if (!Native.OpenClipboard(owner)) { Native.GlobalFree(mem); return false; }
+        Native.EmptyClipboard();
+        bool ok = Native.SetClipboardData(Native.CF_DIB, mem) != 0;
+        Native.CloseClipboard();
+        if (!ok) Native.GlobalFree(mem);
+        return ok;
+    }
 }

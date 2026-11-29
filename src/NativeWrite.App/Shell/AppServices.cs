@@ -62,7 +62,7 @@ public static class AppServices
     }
 
     /// <summary>Opens a document from Explorer / another instance: reuse an idle window, else a new one.</summary>
-    public static async Task OpenFromOutsideAsync(string path)
+    public static async Task OpenFromOutsideAsync(string path, bool present = false)
     {
         // Already open? Bring that window forward.
         var existing = Windows.FirstOrDefault(w => string.Equals(w.CurrentDocumentPath, path, StringComparison.OrdinalIgnoreCase));
@@ -71,12 +71,21 @@ public static class AppServices
         var idle = Windows.FirstOrDefault(w => !w.HasDocumentOpen) ?? (kind == DocumentKind.Notebook ? Windows.FirstOrDefault() : null);
         if (idle is null)
         {
-            var w = new MainWindow(new LaunchRequest(path, null, null), secondary: true);
+            var w = new MainWindow(new LaunchRequest(path, null, null, present), secondary: true);
             w.Activate();
             return;
         }
         idle.BringToFront();
-        await idle.OpenDocumentAsync(path);
+        await idle.OpenDocumentAsync(path, present);
+    }
+
+    /// <summary>Opens a document in its own window (several PDFs/presentations side by side).</summary>
+    public static Task OpenInNewWindowAsync(string path)
+    {
+        var existing = Windows.FirstOrDefault(w => string.Equals(w.CurrentDocumentPath, path, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) { existing.BringToFront(); return Task.CompletedTask; }
+        new MainWindow(new LaunchRequest(path, null, null), secondary: true).Activate();
+        return Task.CompletedTask;
     }
 
     private static Task OnIpcMessage(IpcMessage msg)
@@ -95,7 +104,7 @@ public static class AppServices
                             msg.CapturedUtc == default ? DateTime.UtcNow : msg.CapturedUtc);
                         break;
                     case "open" when msg.Path is not null:
-                        await OpenFromOutsideAsync(msg.Path);
+                        await OpenFromOutsideAsync(msg.Path, msg.Mode == "present");
                         break;
                     default:
                         first.BringToFront();

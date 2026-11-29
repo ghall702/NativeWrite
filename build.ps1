@@ -20,7 +20,19 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $archs = if ($Arch -eq "all") { @("x64", "arm64") } else { @($Arch) }
 
+function Build-NwDeck([string] $triple) {
+    # Integrated presentation engine: Rust cdylib over DeckCraft (see docs/DECKCRAFT.md).
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw "Rust (cargo) is required to build native/nwdeck — install from https://rustup.rs" }
+    rustup target add $triple | Out-Null
+    cargo build --release --locked --manifest-path "$root/native/nwdeck/Cargo.toml" --target $triple
+    if ($LASTEXITCODE) { throw "nwdeck build failed ($triple)" }
+}
+$hostTriple = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
+
 if (-not $SkipTests) {
+    Build-NwDeck $hostTriple
+    Copy-Item "$root/native/nwdeck/target/$hostTriple/release/nwdeck.dll" "$root/native/nwdeck/target/release/nwdeck.dll" -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Path "$root/native/nwdeck/target/release")) { New-Item -ItemType Directory "$root/native/nwdeck/target/release" | Out-Null; Copy-Item "$root/native/nwdeck/target/$hostTriple/release/nwdeck.dll" "$root/native/nwdeck/target/release/" }
     dotnet test "$root/tests/NativeWrite.Tests/NativeWrite.Tests.csproj" -c $Configuration
     if ($LASTEXITCODE) { throw "Tests failed" }
 }
@@ -29,6 +41,8 @@ foreach ($a in $archs) {
     $out = "$root/artifacts/publish/$a"
     if (Test-Path $out) { Remove-Item $out -Recurse -Force }
     $platform = if ($a -eq "arm64") { "ARM64" } else { "x64" }
+    $triple = if ($a -eq "arm64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
+    Build-NwDeck $triple
 
     dotnet publish "$root/src/NativeWrite.App/NativeWrite.App.csproj" -c $Configuration -r "win-$a" -p:Platform=$platform `
         --self-contained -p:Version=$Version -o $out
@@ -40,6 +54,8 @@ foreach ($a in $archs) {
     if ($AotCapture) { $capArgs += "-p:NwAot=true" }
     dotnet @capArgs
     if ($LASTEXITCODE) { throw "Capture publish failed ($a)" }
+    # Belt and braces: the engine DLL must ship next to NativeWrite.exe.
+    Copy-Item "$root/native/nwdeck/target/$triple/release/nwdeck.dll" $out -Force
 
     if (-not $SkipInstaller) {
         $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue)?.Source

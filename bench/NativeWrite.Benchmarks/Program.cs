@@ -126,6 +126,55 @@ using (var f = NoteFile.Open(path))
 }
 Directory.Delete(dir, true);
 
+// 8. NativeWrite PDF: progressive open of a 600-page PDF, first page render, page render at 2×.
+{
+    var big = NoteDocument.CreateNew("Big", PageSettings.Default with { DefaultTemplateId = "basic.lined" });
+    var bu = new UndoManager(big);
+    for (int i = 1; i < 600; i++) bu.Execute(new InsertPageCommand(i, big.CreateBlankPage()));
+    var pdfPath = Path.Combine(Path.GetTempPath(), $"nw-bench-{Guid.NewGuid():N}.pdf");
+    using (var fs = File.Create(pdfPath)) new PdfExporter(_ => null, null).Export(big.TakeSnapshot(true), fs);
+    var swO = Stopwatch.StartNew();
+    using (var pdf = NativeWrite.Pdf.PdfSession.Open(pdfPath))
+    {
+        Console.WriteLine($"{"PDF open (600 pages, progressive)",-58} {swO.ElapsedMilliseconds,10} ms");
+        var swF = Stopwatch.StartNew();
+        using (pdf.Document.RenderPage(0, 1.0)) { }
+        Console.WriteLine($"{"PDF first page render (A4 @ 96 dpi)",-58} {swF.ElapsedMilliseconds,10} ms");
+        Bench("PDF page render, A4 @ 192 dpi (2× zoom)", 30, () => pdf.Document.RenderPage(1, 2.0)?.Dispose(), "page");
+        Bench("PDF thumbnail render (A4 @ 24 dpi)", 200, () => pdf.Document.RenderPage(2, 0.25)?.Dispose(), "page");
+    }
+    File.Delete(pdfPath);
+}
+
+// 9. NativeWrite Presenter (integrated DeckCraft engine): open, slide render, show frame.
+if (NativeWrite.Present.Engine.DeckEngine.Available)
+{
+    var deckPath = Path.Combine(Path.GetTempPath(), $"nw-bench-{Guid.NewGuid():N}.pptx");
+    using (var e = new NativeWrite.Present.Engine.DeckEngine())
+    {
+        e.New();
+        for (int i = 0; i < 30; i++) e.Execute("slide.new", new { layout = "titleAndContent", title = $"Slide {i + 1}" });
+        e.SaveAs(deckPath);
+    }
+    var swD = Stopwatch.StartNew();
+    using var deck = new NativeWrite.Present.Engine.DeckEngine();
+    deck.Open(deckPath);
+    Console.WriteLine($"{"Presentation open (31 slides .pptx)",-58} {swD.ElapsedMilliseconds,10} ms");
+    using (var snap = deck.Snapshot()!)
+    {
+        var buf = new byte[1920 * 1080 * 4];
+        Bench("Slide render 1920×1080 (edit view)", 20, () => snap.Render(1, 1920, 1080, buf), "slide");
+        var tb = new byte[240 * 135 * 4];
+        Bench("Slide thumbnail 240×135", 200, () => snap.Render(1, 240, 135, tb), "slide");
+    }
+    deck.StartShow(0);
+    var frame = new byte[1920 * 1080 * 4];
+    Bench("Slide-show frame 1920×1080", 20, () => deck.RenderShowFrame(frame, 1920, 1080), "frame");
+    deck.EndShow();
+    File.Delete(deckPath);
+}
+else Console.WriteLine("Presenter benchmarks skipped: build native/nwdeck (cargo build --release) first.");
+
 sealed class NullSink : IInputSink
 {
     public void InkBegin(uint id, PointerKind k, InkIntent i, PointerSample s) { }

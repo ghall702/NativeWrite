@@ -115,6 +115,40 @@ public sealed class SettingsView : Grid
         libButtons.Children.Add(moveLib); libButtons.Children.Add(useLib); libButtons.Children.Add(openLib);
         lib.Children.Add(libButtons);
 
+        // ---- PDFs and presentations ----
+        var docs = Section(body, "PDFs and presentations");
+        docs.Children.Add(Note("NativeWrite registers itself for PDF and presentation files so it appears in “Open with” and in Windows Default apps. Windows keeps the choice of default app with you — NativeWrite never changes it on its own."));
+        var makeDefault = new Button { Content = "Make NativeWrite my default PDF viewer…" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(makeDefault, "Make NativeWrite my default PDF viewer (opens Windows Default apps)");
+        makeDefault.Click += async (_, _) => await FileAssociations.OpenDefaultAppsSettingsAsync();
+        docs.Children.Add(makeDefault);
+        docs.Children.Add(Note("This opens Windows Settings › Default apps › NativeWrite. Choose NativeWrite for .pdf there (and for .pptx if you like)."));
+        var pdfBar = new ToggleSwitch { Header = "Show the handwriting toolbar when opening PDFs", IsOn = _p.PdfToolbarVisible };
+        pdfBar.Toggled += (_, _) => { _p.PdfToolbarVisible = pdfBar.IsOn; Changed(); };
+        docs.Children.Add(pdfBar);
+        var engines = Presenter.ProviderDetection.DetectAll();
+        var engine = new ComboBox { Header = "Play slide shows with", MinWidth = 320 };
+        engine.Items.Add("Automatic (PowerPoint when installed, otherwise NativeWrite)");
+        var kinds = new List<string?> { null };
+        foreach (var e in engines)
+        {
+            engine.Items.Add(e.Name + (e.Available ? "" : " — not installed"));
+            kinds.Add(e.Kind.ToString());
+        }
+        engine.SelectedIndex = Math.Max(0, kinds.IndexOf(_p.PreferredPresentationEngine));
+        engine.SelectionChanged += (_, _) => { _p.PreferredPresentationEngine = kinds[Math.Max(0, engine.SelectedIndex)]; Changed(); };
+        docs.Children.Add(engine);
+        docs.Children.Add(Note("If the chosen engine can't play a file, NativeWrite falls back to the next available one. Ink you draw during a show is kept per slide whichever engine plays it."));
+        var presenter = new ToggleSwitch { Header = "Use presenter view when a second display is connected", IsOn = _p.PresenterViewOnSecondDisplay };
+        presenter.Toggled += (_, _) => { _p.PresenterViewOnSecondDisplay = presenter.IsOn; Changed(); };
+        docs.Children.Add(presenter);
+        var barBottom = new ToggleSwitch { Header = "Slide-show toolbar at the bottom of the screen", IsOn = _p.ShowToolbarAtBottom };
+        barBottom.Toggled += (_, _) => { _p.ShowToolbarAtBottom = barBottom.IsOn; Changed(); };
+        docs.Children.Add(barBottom);
+        var guide = new HyperlinkButton { Content = "Presentation engines and downloads" };
+        guide.Click += async (_, _) => await Presenter.DependencyGuide.ShowAsync(_shell, null);
+        docs.Children.Add(guide);
+
         // ---- Screenshots ----
         var cap = Section(body, "Screen capture");
         var dest = new RadioButtons { Header = "Put screenshots in", Items = { "A new note", "The note that's open" }, SelectedIndex = (int)_p.ScreenshotDestination };

@@ -14,8 +14,13 @@ internal static class FileAssociations
 
     public static async Task OpenDefaultAppsSettingsAsync()
     {
-        // Windows 11 opens NativeWrite's own page in Default apps; older builds fall back to the list.
-        if (!await Launcher.LaunchUriAsync(new Uri($"ms-settings:defaultapps?registeredAppUser={RegisteredAppName}")))
+        // Windows 11 opens NativeWrite's own page in Default apps (registeredAppUser for a per-user
+        // install, registeredAppMachine for "all users"); older builds fall back to the list.
+        bool perUser;
+        using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications"))
+            perUser = k?.GetValue(RegisteredAppName) is not null;
+        var query = perUser ? "registeredAppUser" : "registeredAppMachine";
+        if (!await Launcher.LaunchUriAsync(new Uri($"ms-settings:defaultapps?{query}={Uri.EscapeDataString(RegisteredAppName)}")))
             await Launcher.LaunchUriAsync(new Uri("ms-settings:defaultapps"));
     }
 }

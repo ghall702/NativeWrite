@@ -114,7 +114,9 @@ public sealed class MainWindow : Window, IShell
     {
         if (_secondary)
         {
-            if (launch.OpenPath is not null) await OpenDocumentAsync(launch.OpenPath); else await ShowLibraryAsync();
+            if (launch.CapturePath is not null) await CaptureImporter.ImportAsync(this, launch.CapturePath, DateTime.UtcNow);
+            else if (launch.OpenPath is not null) await OpenDocumentAsync(launch.OpenPath, launch.Present);
+            else await ShowLibraryAsync();
             return;
         }
         bool recovered = !Prefs.CleanShutdown;
@@ -131,7 +133,7 @@ public sealed class MainWindow : Window, IShell
     private async Task ContinueLaunchAsync(LaunchRequest launch, bool recovered)
     {
         if (launch.CapturePath is not null) { await CaptureImporter.ImportAsync(this, launch.CapturePath, DateTime.UtcNow); return; }
-        if (launch.OpenPath is not null && File.Exists(launch.OpenPath)) { await OpenDocumentAsync(launch.OpenPath); return; }
+        if (launch.OpenPath is not null && File.Exists(launch.OpenPath)) { await OpenDocumentAsync(launch.OpenPath, launch.Present); return; }
         if (Prefs.LastOpenNotePath is { } last && File.Exists(last))
         {
             await OpenNoteAsync(last);
@@ -151,14 +153,17 @@ public sealed class MainWindow : Window, IShell
     }
 
     /// <summary>Opens any supported document in the mode its content calls for.</summary>
-    public async Task OpenDocumentAsync(string path)
+    public async Task OpenDocumentAsync(string path, bool present = false)
     {
         var kind = DocumentTypes.Detect(path);
         switch (kind)
         {
             case DocumentKind.Notebook: await OpenNoteAsync(path); break;
             case DocumentKind.Pdf: await OpenPdfAsync(path); break;
-            case DocumentKind.Presentation: await OpenPresentationAsync(path); break;
+            case DocumentKind.Presentation:
+                await OpenPresentationAsync(path);
+                if (present && _document is Presenter.PresentationView deck) await deck.PresentAsync(0);
+                break;
             default: await ShowMessageAsync("Can't open this file", $"{Path.GetFileName(path)} isn't a notebook, PDF or presentation NativeWrite can open."); break;
         }
     }

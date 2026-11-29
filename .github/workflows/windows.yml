@@ -13,6 +13,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/nwdeck/target
+          key: nwdeck-${{ runner.os }}-${{ hashFiles('native/nwdeck/Cargo.lock') }}
+      - name: Build integrated presentation engine (nwdeck)
+        shell: pwsh
+        run: |
+          cargo build --release --locked --manifest-path native/nwdeck/Cargo.toml
+          cargo test --release --locked --manifest-path native/nwdeck/Cargo.toml
       - name: Unit tests
         run: dotnet test tests/NativeWrite.Tests/NativeWrite.Tests.csproj -c Release
       - name: Engine benchmarks
@@ -30,6 +42,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/nwdeck/target
+          key: nwdeck-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('native/nwdeck/Cargo.lock') }}
       - name: Install Inno Setup
         shell: pwsh
         run: |

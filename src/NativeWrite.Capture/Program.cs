@@ -72,6 +72,21 @@ public static class Program
         Trace($"Delivered after {sw.ElapsedMilliseconds} ms");
     }
 
+    /// <summary>Capture without opening NativeWrite: save a PNG to Pictures or copy to the clipboard.</summary>
+    internal static void CaptureOnly(CaptureMode mode, nint preferredWindow, bool toClipboard, nint owner)
+    {
+        CapturedImage? img;
+        try { img = CaptureEngine.Capture(mode, preferredWindow); }
+        catch (Exception ex) { Trace("Capture failed: " + ex); return; }
+        if (img is null) return;
+        try
+        {
+            if (toClipboard) Trace(CaptureEngine.CopyToClipboard(img, owner) ? "Copied capture to clipboard" : "Clipboard unavailable");
+            else Trace("Saved capture to " + CaptureEngine.SaveToPictures(img));
+        }
+        catch (Exception ex) { Trace("Saving capture failed: " + ex); }
+    }
+
     private static void Deliver(string path, CapturedImage img)
     {
         // Let NativeWrite take the foreground once it has the image.

@@ -520,7 +520,7 @@ internal static class DependencyGuide
     public static async Task ShowAsync(IShell shell, string? path, IReadOnlyList<string>? failures = null)
     {
         var panel = new StackPanel { Spacing = 10, MaxWidth = 520 };
-        panel.Children.Add(Theme.Text(path is null ? "No presentation engine is available." : $"NativeWrite couldn't play “{Path.GetFileName(path)}”.", 15));
+        panel.Children.Add(Theme.Text(path is null ? "NativeWrite can present with any of these engines." : $"NativeWrite couldn't play “{Path.GetFileName(path)}”.", 15));
         if (failures is { Count: > 0 })
             foreach (var f in failures) { var t = Theme.Text("• " + f, 13, color: Theme.TextSecondary); t.TextWrapping = TextWrapping.Wrap; panel.Children.Add(t); }
         var info = Theme.Text("Any one of these lets NativeWrite present and annotate slides. NativeWrite's built-in engine is normally included; reinstalling NativeWrite restores it.", 13);

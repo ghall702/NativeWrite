@@ -15,7 +15,7 @@ internal static unsafe class TrayHost
     public const uint WM_CAPTURE_REQUEST = WM_APP + 10;   // wParam = CaptureMode + 1 (0 = default)
     private const uint WM_TRAY = WM_APP + 1;
     private const int HotkeyId = 1;
-    private const int CmdDisplay = 100, CmdWindow = 101, CmdRegion = 102, CmdAll = 103, CmdOpen = 110, CmdExit = 111;
+    private const int CmdDisplay = 100, CmdWindow = 101, CmdRegion = 102, CmdAll = 103, CmdOpen = 110, CmdExit = 111, CmdSaveImage = 120, CmdClipboard = 121;
 
     private static nint _hwnd, _hook, _icon;
     private static nint _lastForeground;
@@ -93,6 +93,9 @@ internal static unsafe class TrayHost
         AppendMenu(menu, MF_STRING, CmdRegion, "Capture a region…");
         AppendMenu(menu, MF_STRING, CmdAll, "Capture all displays");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AppendMenu(menu, MF_STRING, CmdSaveImage, "Save screenshot as image (Pictures)");
+        AppendMenu(menu, MF_STRING, CmdClipboard, "Copy screenshot to clipboard");
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING, CmdOpen, "Open NativeWrite");
         AppendMenu(menu, MF_STRING, CmdExit, "Exit NativeWrite Capture");
         GetCursorPos(out var pt);
@@ -105,6 +108,8 @@ internal static unsafe class TrayHost
             case CmdWindow: DoCapture(CaptureMode.ActiveWindow); break;
             case CmdRegion: DoCapture(CaptureMode.Region); break;
             case CmdAll: DoCapture(CaptureMode.AllDisplays); break;
+            case CmdSaveImage: Program.CaptureOnly(_prefs.DefaultCaptureMode, _lastForeground, toClipboard: false, _hwnd); break;
+            case CmdClipboard: Program.CaptureOnly(_prefs.DefaultCaptureMode, _lastForeground, toClipboard: true, _hwnd); break;
             case CmdOpen: Program.OpenApp(); break;
             case CmdExit: PostQuitMessage(0); break;
         }

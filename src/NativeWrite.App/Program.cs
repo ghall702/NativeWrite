@@ -10,7 +10,7 @@ public static class Program
     public static readonly Stopwatch StartupClock = Stopwatch.StartNew();
     private static Mutex? _instanceMutex;
 
-    /// <summary>Command line: [note.nwnote] | --capture &lt;png&gt; [--mode name]</summary>
+    /// <summary>Command line: [file] | --present &lt;presentation&gt; | --capture &lt;png&gt; [--mode name]</summary>
     [STAThread]
     public static int Main(string[] args)
     {
@@ -37,22 +37,24 @@ public static class Program
     }
 }
 
-public sealed record LaunchRequest(string? OpenPath, string? CapturePath, string? CaptureMode)
+public sealed record LaunchRequest(string? OpenPath, string? CapturePath, string? CaptureMode, bool Present = false)
 {
     public static LaunchRequest Parse(string[] args)
     {
         string? open = null, capture = null, mode = null;
+        bool present = false;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--capture" && i + 1 < args.Length) capture = args[++i];
+            else if (args[i] == "--present") present = true;
             else if (args[i] == "--mode" && i + 1 < args.Length) mode = args[++i];
             else if (!args[i].StartsWith("--", StringComparison.Ordinal)) open = args[i];
         }
-        return new LaunchRequest(open, capture, mode);
+        return new LaunchRequest(open, capture, mode, present && open is not null);
     }
 
     public IpcMessage ToMessage() =>
         CapturePath is not null ? new IpcMessage { Type = "capture", Path = CapturePath, Mode = CaptureMode, CapturedUtc = DateTime.UtcNow }
-        : OpenPath is not null ? new IpcMessage { Type = "open", Path = OpenPath }
+        : OpenPath is not null ? new IpcMessage { Type = "open", Path = OpenPath, Mode = Present ? "present" : null }
         : new IpcMessage { Type = "activate" };
 }
