@@ -2,6 +2,8 @@ name: Windows build
 
 on:
   push:
+    tags: ['v*']
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -64,3 +66,47 @@ jobs:
         with:
           name: NativeWrite-portable-${{ matrix.arch }}
           path: artifacts/publish/${{ matrix.arch }}
+      - name: Zip portable build
+        shell: pwsh
+        run: Compress-Archive -Path artifacts/publish/${{ matrix.arch }}/* -DestinationPath installer/Output/NativeWrite-0.1.${{ github.run_number }}-${{ matrix.arch }}-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files-${{ matrix.arch }}
+          path: |
+            installer/Output/*.exe
+            installer/Output/*.zip
+
+  # Every successful push build becomes a GitHub Release with the installers attached
+  # (pre-release unless it comes from a v* tag), so there is always a downloadable setup .exe.
+  release:
+    needs: package
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-files-*
+          path: dist
+          merge-multiple: true
+      - name: List files
+        run: ls -la dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v0.1.{0}', github.run_number) }}
+          name: NativeWrite ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('0.1.{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          make_latest: true
+          files: dist/*
+          body: |
+            **Which file do I need?**
+            - Surface / laptop with **Snapdragon** (Windows on ARM): `NativeWrite-…-arm64-setup.exe`
+            - **Intel or AMD** PC, older Surface (e.g. Surface Go 2): `NativeWrite-…-x64-setup.exe`
+            - No install: `…-portable.zip` (unzip and run `NativeWrite.exe`)
+
+            Installs per user, no admin needed. Not code-signed yet, so Windows SmartScreen may ask you
+            to confirm (More info → Run anyway). Uninstalling never touches your notes.
+
+            Built from ${{ github.sha }} on `${{ github.ref_name }}`. Not yet verified on hardware; see docs/HARDWARE_TESTING.md.

@@ -116,14 +116,14 @@ a PDF or a notebook. [More →](docs/PRESENTATIONS.md)
 
 ## 📥 Download
 
-Grab the latest installer from the [**Windows build**](https://github.com/ghall702/NativeWrite/actions/workflows/windows.yml)
-workflow → newest successful run → *Artifacts*:
+Download the installer from [**Releases**](https://github.com/ghall702/NativeWrite/releases/latest).
+Every successful Windows build publishes one:
 
 | Your device | Download |
 |---|---|
-| Surface Pro / Laptop with **Snapdragon** (Windows on ARM) | `NativeWrite-installer-arm64` |
-| **Intel or AMD** PC, older Surface devices | `NativeWrite-installer-x64` |
-| No installer, just unzip and run | `NativeWrite-portable-*` |
+| Surface Pro / Laptop with **Snapdragon** (Windows on ARM) | `NativeWrite-<version>-arm64-setup.exe` |
+| **Intel or AMD** PC, older Surface devices (e.g. Surface Go 2) | `NativeWrite-<version>-x64-setup.exe` |
+| No installer, just unzip and run | `NativeWrite-<version>-<arch>-portable.zip` |
 
 Installs per-user without admin rights. Not yet code-signed, so SmartScreen may ask you to confirm.
 Uninstalling never touches your notes.
