@@ -1,0 +1,20 @@
+name: Cross-platform engine check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Tests
+        run: dotnet test tests/NativeWrite.Tests/NativeWrite.Tests.csproj -c Release
+      - name: Compile-check the Windows app and companion (no packaging)
+        run: |
+          dotnet build src/NativeWrite.App/NativeWrite.App.csproj -c Release
+          dotnet build src/NativeWrite.Capture/NativeWrite.Capture.csproj -c Release

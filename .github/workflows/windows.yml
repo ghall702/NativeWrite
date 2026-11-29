@@ -1,0 +1,47 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Unit tests
+        run: dotnet test tests/NativeWrite.Tests/NativeWrite.Tests.csproj -c Release
+      - name: Engine benchmarks
+        run: dotnet run -c Release --project bench/NativeWrite.Benchmarks
+
+  package:
+    needs: test
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build, publish and package
+        shell: pwsh
+        run: ./build.ps1 -Arch ${{ matrix.arch }} -SkipTests -Version 0.1.${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NativeWrite-installer-${{ matrix.arch }}
+          path: installer/Output/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NativeWrite-portable-${{ matrix.arch }}
+          path: artifacts/publish/${{ matrix.arch }}
