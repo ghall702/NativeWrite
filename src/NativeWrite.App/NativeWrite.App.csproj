@@ -55,7 +55,7 @@
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Integrated presentation engine (native/nwdeck). build.ps1 builds it per architecture with cargo;
-       a local "cargo build --release" is picked up for development builds. -->
+       a local cargo release build is picked up for development builds. -->
   <PropertyGroup>
     <NwDeckTriple Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</NwDeckTriple>
     <NwDeckTriple Condition="'$(NwDeckTriple)' == ''">x86_64-pc-windows-msvc</NwDeckTriple>
