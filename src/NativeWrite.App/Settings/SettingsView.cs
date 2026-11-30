@@ -92,6 +92,9 @@ public sealed class SettingsView : Grid
         input.Children.Add(curve);
         input.Children.Add(Note("Pressure is only used when your pen reports it — NativeWrite never simulates pressure. Palm rejection ignores touches while your pen is writing or hovering."));
 
+        // ---- New notes ----
+        BuildNewNoteDefaults(Section(body, "New notes"));
+
         // ---- Library ----
         var lib = Section(body, "Notes library");
         _libraryPath = Theme.Text(shell.Library.Root, 14);
@@ -189,6 +192,101 @@ public sealed class SettingsView : Grid
 
         SetRow(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } is var sv ? sv : sv, 1);
         Children.Add(sv);
+    }
+
+    private readonly VariableSizedWrapGrid _templateGrid = new() { Orientation = Orientation.Horizontal, ItemWidth = 104, ItemHeight = 150 };
+    private readonly List<ColorSwatch> _paperSwatches = new();
+
+    /// <summary>Default page layout, template and paper colour for every new note.</summary>
+    private void BuildNewNoteDefaults(StackPanel card)
+    {
+        card.Children.Add(Note("Every new note starts with these. You can still change any note from its Page settings."));
+
+        var orientation = new RadioButtons { Header = "Page orientation", MaxColumns = 2, Items = { "Portrait", "Landscape" }, SelectedIndex = (int)_p.DefaultPageSettings.Orientation };
+        orientation.SelectionChanged += (_, _) => SetDefaults(s => s with { Orientation = (NativeWrite.Core.Document.PageOrientation)Math.Max(0, orientation.SelectedIndex) });
+        card.Children.Add(orientation);
+
+        var mode = new RadioButtons { Header = "Pages", MaxColumns = 2, Items = { "Individual pages", "One infinite page" }, SelectedIndex = (int)_p.DefaultPageSettings.Mode };
+        var scroll = new ComboBox { Header = "Scrolling direction", Items = { "Vertical", "Horizontal", "2-page horizontal" }, SelectedIndex = (int)_p.DefaultPageSettings.Scroll, MinWidth = 220 };
+        mode.SelectionChanged += (_, _) =>
+        {
+            var m = (NativeWrite.Core.Document.PageMode)Math.Max(0, mode.SelectedIndex);
+            SetDefaults(s => s with { Mode = m, Scroll = m == NativeWrite.Core.Document.PageMode.Infinite ? NativeWrite.Core.Document.ScrollDirection.Vertical : s.Scroll });
+            if (m == NativeWrite.Core.Document.PageMode.Infinite) scroll.SelectedIndex = 0;
+        };
+        scroll.SelectionChanged += (_, _) =>
+        {
+            var d = (NativeWrite.Core.Document.ScrollDirection)Math.Max(0, scroll.SelectedIndex);
+            SetDefaults(s => s with { Scroll = d, Mode = d == NativeWrite.Core.Document.ScrollDirection.Vertical ? s.Mode : NativeWrite.Core.Document.PageMode.IndividualPages });
+            if (d != NativeWrite.Core.Document.ScrollDirection.Vertical) mode.SelectedIndex = 0;
+        };
+        card.Children.Add(mode);
+        card.Children.Add(scroll);
+
+        card.Children.Add(Theme.Text("Paper colour", 14));
+        var swatches = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 44, ItemHeight = 44 };
+        foreach (var (name, color) in NativeWrite.Core.Document.PaperColors.Swatches)
+        {
+            var sw = new ColorSwatch(color.ToColor(), name, 40);
+            var c = color;
+            sw.Click += (_, _) => { SetDefaults(s => s with { Background = c }); RefreshPaper(); };
+            _paperSwatches.Add(sw);
+            swatches.Children.Add(sw);
+        }
+        var custom = new ToolButton(Glyphs.Add, "Custom paper colour", 40, 14);
+        custom.Click += (_, _) =>
+        {
+            var picker = new ColorPicker { Color = _p.DefaultPageSettings.Background.ToColor(), IsAlphaEnabled = false };
+            var fly = new Flyout { Content = picker };
+            fly.Closed += (_, _) => { SetDefaults(s => s with { Background = picker.Color.ToArgb() }); RefreshPaper(); };
+            fly.ShowAt(custom);
+        };
+        swatches.Children.Add(custom);
+        card.Children.Add(swatches);
+
+        card.Children.Add(Theme.Text("Page template", 14));
+        card.Children.Add(_templateGrid);
+        RefreshPaper();
+    }
+
+    private void SetDefaults(Func<NativeWrite.Core.Document.PageSettings, NativeWrite.Core.Document.PageSettings> change)
+    {
+        var next = change(_p.DefaultPageSettings) with { AutoAddPages = true };
+        if (next == _p.DefaultPageSettings) return;
+        _p.DefaultPageSettings = next;
+        Changed();
+    }
+
+    /// <summary>Re-renders the template choices on the chosen paper colour and marks the selection.</summary>
+    private void RefreshPaper()
+    {
+        var d = _p.DefaultPageSettings;
+        foreach (var sw in _paperSwatches) sw.IsSelected = sw.Color.ToArgb().Value == d.Background.Value;
+        _templateGrid.Children.Clear();
+        foreach (var t in NativeWrite.Core.Templates.TemplateRegistry.All.Where(t => t.Category != NativeWrite.Core.Templates.TemplateCategory.Covers))
+        {
+            bool selected = t.Id == d.DefaultTemplateId;
+            var label = Theme.Text(t.Name, 12, bold: selected);
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.TextTrimming = TextTrimming.CharacterEllipsis;
+            label.MaxWidth = 92;
+            var thumb = new Border
+            {
+                Child = new TemplateThumbnail(t.Id, NativeWrite.Core.Geometry.SizeMm.A4Portrait, d.Background, 72),
+                BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Padding = new Thickness(2),
+                BorderBrush = new SolidColorBrush(selected ? Theme.Accent : Colors.Transparent),
+            };
+            var b = new Button
+            {
+                Content = new StackPanel { Spacing = 4, Children = { thumb, label } },
+                Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(4),
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, $"{t.Name} template{(selected ? ", selected" : "")}");
+            ToolTipService.SetToolTip(b, t.Name);
+            var id = t.Id;
+            b.Click += (_, _) => { SetDefaults(s => s with { DefaultTemplateId = id }); RefreshPaper(); };
+            _templateGrid.Children.Add(b);
+        }
     }
 
     private static StackPanel Section(Panel parent, string title)

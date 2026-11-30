@@ -713,6 +713,7 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
                 a(); e.Handled = true;
             };
             KeyboardAccelerators.Add(acc);
+            KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; // no "Ctrl+Z" tooltips over the page
         }
         var ctrl = VirtualKeyModifiers.Control;
         var c = _canvas.Controller;

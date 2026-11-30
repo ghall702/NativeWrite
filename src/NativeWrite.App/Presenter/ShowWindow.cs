@@ -394,6 +394,7 @@ public sealed class ShowWindow : Window
             var acc = new KeyboardAccelerator { Key = key, Modifiers = mods };
             acc.Invoked += (_, e) => { a(); e.Handled = true; };
             _root.KeyboardAccelerators.Add(acc);
+            _root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         }
         // Presentation remotes send PageDown/PageUp (and often B, Esc, F5).
         foreach (var k in new[] { VirtualKey.Right, VirtualKey.Down, VirtualKey.Space, VirtualKey.PageDown, VirtualKey.Enter, VirtualKey.N }) K(k, Next);

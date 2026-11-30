@@ -132,6 +132,7 @@ public sealed class LibraryView : Grid
         var newNote = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.N, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         newNote.Invoked += async (_, e) => { e.Handled = true; await _shell.CreateNoteAsync(_scope == Scope.Folder ? _folder : null); };
         KeyboardAccelerators.Add(newNote);
+        KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         var openKey = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.O, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         openKey.Invoked += async (_, e) => { e.Handled = true; await OpenFileAsync(); };
         KeyboardAccelerators.Add(openKey);

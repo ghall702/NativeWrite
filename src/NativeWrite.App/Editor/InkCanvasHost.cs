@@ -17,17 +17,26 @@ using Windows.Graphics.DirectX;
 namespace NativeWrite.App.Editor;
 
 /// <summary>
-/// The writing surface. Two GPU layers:
-///   • dry layer  – CanvasControl drawing cached pages (redrawn only when the view/doc changes),
-///   • wet layer  – CanvasSwapChainPanel with in-progress ink, drawn and presented directly
-///                  from the pointer handler (no wait for the XAML frame) for minimal latency.
+/// The writing surface: one opaque <see cref="CanvasSwapChainPanel"/> composed from two layers.
+///   • dry layer  – an offscreen bitmap with the cached pages, re-rendered only when the view or
+///                  document changes (at most once per frame, on CompositionTarget.Rendering),
+///   • wet layer  – in-progress ink drawn over it, presented directly from the pointer handler
+///                  (no wait for the XAML frame) for minimal latency.
+/// Composing both into a single swap chain (instead of a CanvasControl under a transparent swap
+/// chain) avoids relying on XAML/DirectComposition blending of two GPU surfaces: on a Surface Pro
+/// the stacked version showed live ink but never the page underneath. Copying the dry bitmap is
+/// one GPU blit per present, so the pointer path stays cheap.
 /// Pointer input (with coalesced intermediate samples) is normalised and fed to the router.
 /// </summary>
 public sealed partial class InkCanvasHost : Grid, IEditorSurface
 {
-    private readonly CanvasControl _dry;
-    private readonly CanvasSwapChainPanel _wetPanel;
-    private CanvasSwapChain? _wetChain;
+    private readonly CanvasSwapChainPanel _panel;
+    private CanvasDevice _device;
+    private CanvasSwapChain? _chain;
+    private CanvasRenderTarget? _dryTarget;
+    private bool _dryDirty = true;
+    private bool _frameScheduled;
+    private bool _inFrame;
     private readonly DocumentRenderer _renderer;
     private readonly ImageCache _images;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _settleTimer;
@@ -37,6 +46,7 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
     private bool _firstFrame = true;
     private readonly Stopwatch _frameClock = Stopwatch.StartNew();
     private double _lastFrameMs;
+    private Windows.UI.Color _workspace = Theme.Workspace;
 
     public InkCanvasHost(EditorSession session, NativeWrite.Core.Settings.AppPreferences prefs)
     {
@@ -44,21 +54,16 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
         ManipulationMode = ManipulationModes.None; // raw pointers: we do our own gestures
         IsTabStop = true;
         AllowFocusOnInteraction = true;
+        // The editor's keyboard shortcuts must not pop up "Ctrl+Z" tooltips while the pen hovers.
+        KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
 
+        _device = CanvasDevice.GetSharedDevice();
         _images = new ImageCache(id => session.File?.GetAsset(id)?.Data, DispatcherQueue);
         _renderer = new DocumentRenderer(_images);
         _images.Loaded += _ => { _renderer.InvalidateAll(); InvalidateDry(); };
 
-        _dry = new CanvasControl { ClearColor = Theme.Workspace, UseSharedDevice = true };
-        _dry.Draw += OnDryDraw;
-        _dry.CreateResources += (s, e) =>
-        {
-            if (e.Reason != CanvasCreateResourcesReason.FirstTime) { _renderer.Dispose(); _images.Clear(); }
-            CreateWetChain();
-        };
-        _wetPanel = new CanvasSwapChainPanel { IsHitTestVisible = false };
-        Children.Add(_dry);
-        Children.Add(_wetPanel);
+        _panel = new CanvasSwapChainPanel { IsHitTestVisible = false };
+        Children.Add(_panel);
 
         Controller = new EditorController(session, prefs, _renderer, this) { ImageCacheRef = _images };
 
@@ -71,14 +76,19 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
         {
             _renderer.Viewport.SetSize(new Vector2((float)e.NewSize.Width, (float)e.NewSize.Height));
             if (e.PreviousSize.Width == 0) Controller.FitInitialView();
-            ResizeWetChain();
-            InvalidateDry();
+            ResizeSurfaces();
         };
         Loaded += (_, _) =>
         {
-            XamlRoot.Changed += (_, _) => { ResizeWetChain(); _renderer.InvalidateAll(); InvalidateDry(); };
+            XamlRoot.Changed += OnXamlRootChanged;
+            ResizeSurfaces();
         };
-        Unloaded += (_, _) => StopAnimation();
+        Unloaded += (_, _) =>
+        {
+            StopAnimation();
+            if (XamlRoot is not null) XamlRoot.Changed -= OnXamlRootChanged;
+            if (_frameScheduled) { _frameScheduled = false; CompositionTarget.Rendering -= OnFrame; }
+        };
 
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
@@ -87,6 +97,12 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
         PointerCaptureLost += OnPointerCanceled;
         PointerExited += OnPointerExited;
         PointerWheelChanged += OnWheel;
+    }
+
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        _renderer.InvalidateAll();
+        ResizeSurfaces();
     }
 
     public EditorController Controller { get; }
@@ -114,15 +130,15 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
     /// <summary>Workspace colour behind pages (black in slide shows).</summary>
     public Windows.UI.Color WorkspaceColor
     {
-        get => _renderer.WorkspaceColor;
-        set { _renderer.WorkspaceColor = value; _dry.ClearColor = value; Background = new SolidColorBrush(value); InvalidateDry(); }
+        get => _workspace;
+        set { _workspace = value; _renderer.WorkspaceColor = value; Background = new SolidColorBrush(value); InvalidateDry(); }
     }
 
     public bool PageShadows { get => _renderer.PageShadows; set { _renderer.PageShadows = value; InvalidateDry(); } }
 
     /// <summary>Current viewport scale (DIPs per mm) — for prefetch sizing.</summary>
     public float PixelsPerMm => _renderer.Viewport.Scale * RasterScale;
-    public CanvasDevice? Device => _dry.ReadyToDraw ? _dry.Device : null;
+    public CanvasDevice? Device => _device;
     internal ImageCache Images => _images;
     public event Action<int, int>? PageChanged;
     public event Action<RectF, SelectionInfo>? SelectionMenuRequested;
@@ -133,72 +149,121 @@ public sealed partial class InkCanvasHost : Grid, IEditorSurface
 
     // ---- Layers ----------------------------------------------------------------------------
 
-    private void OnDryDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    private void ResizeSurfaces()
     {
+        float w = (float)ActualWidth, h = (float)ActualHeight;
+        if (w < 1 || h < 1 || XamlRoot is null) return;
+        float dpi = 96f * RasterScale;
+        try
+        {
+            if (_chain is null)
+            {
+                _chain = new CanvasSwapChain(_device, w, h, dpi, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, CanvasAlphaMode.Ignore);
+                _panel.SwapChain = _chain;
+            }
+            else _chain.ResizeBuffers(w, h, dpi);
+            _dryTarget?.Dispose();
+            _dryTarget = new CanvasRenderTarget(_device, w, h, dpi);
+        }
+        catch (Exception ex) when (_device.IsDeviceLost(ex.HResult))
+        {
+            RecoverDevice();
+            return;
+        }
+        Services.Log.Info($"Writing surface {w:0}x{h:0} DIP at {RasterScale:0.##}x");
+        InvalidateDry();
+    }
+
+    /// <summary>Recreates GPU resources after a driver reset / device removal.</summary>
+    private void RecoverDevice()
+    {
+        Services.Log.Info("GPU device lost — recreating the writing surface");
+        _renderer.Dispose();
+        _images.Clear();
+        _dryTarget?.Dispose(); _dryTarget = null;
+        _chain?.Dispose(); _chain = null;
+        _panel.SwapChain = null;
+        try { _device.RaiseDeviceLost(); } catch { }
+        _device = CanvasDevice.GetSharedDevice();
+        DispatcherQueue.TryEnqueue(ResizeSurfaces);
+    }
+
+    public void InvalidateDry()
+    {
+        _dryDirty = true;
+        if (_frameScheduled) return;
+        _frameScheduled = true;
+        CompositionTarget.Rendering += OnFrame; // only subscribed while a frame is pending (idle = no loop)
+    }
+
+    private void OnFrame(object? sender, object e)
+    {
+        CompositionTarget.Rendering -= OnFrame;
+        _frameScheduled = false;
+        _inFrame = true;
+        try { if (_dryDirty) RenderDry(); }
+        finally { _inFrame = false; }
+        PresentWet();
+    }
+
+    private void RenderDry()
+    {
+        if (_dryTarget is null) return;
+        _dryDirty = false;
         var now = _frameClock.Elapsed.TotalMilliseconds;
         if (_lastFrameMs > 0 && now - _lastFrameMs < 100) PerfStats.FrameMs.Add(now - _lastFrameMs);
         _lastFrameMs = now;
-
-        if (_wetChain is null) CreateWetChain();
-        _renderer.Draw(args.DrawingSession, sender.Device, RasterScale);
-        if (_renderer.NeedsAnotherFrame) sender.Invalidate();
+        try
+        {
+            using (var ds = _dryTarget.CreateDrawingSession())
+                _renderer.Draw(ds, _device, RasterScale);
+        }
+        catch (Exception ex) when (_device.IsDeviceLost(ex.HResult))
+        {
+            RecoverDevice();
+            return;
+        }
+        catch (Exception ex)
+        {
+            Services.Log.Error("Drawing the page layer failed", ex);
+            return;
+        }
         if (_firstFrame)
         {
             _firstFrame = false;
             PerfStats.StartupToFirstFrameMs = Program.StartupClock.Elapsed.TotalMilliseconds;
-            Services.Log.Info($"First document frame after {PerfStats.StartupToFirstFrameMs:0} ms");
+            var r = _renderer.Layout.Count > 0 ? _renderer.Viewport.WorldToScreen(_renderer.Layout.PageRects[0]) : default;
+            Services.Log.Info($"First document frame after {PerfStats.StartupToFirstFrameMs:0} ms (page 1 on screen at {r.X:0},{r.Y:0} {r.Width:0}x{r.Height:0} DIP, zoom {_renderer.Viewport.Zoom:0.00})");
         }
-        // Hand-off: committed strokes leave the wet layer only after the dry layer has them.
-        if (!_renderer.NeedsAnotherFrame)
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Controller.DryFramePresented);
+        if (_renderer.NeedsAnotherFrame) InvalidateDry();
+        // Hand-off: committed strokes leave the wet layer in the same present that shows them dry.
+        else Controller.DryFramePresented();
     }
 
-    private void CreateWetChain()
-    {
-        if (ActualWidth < 1 || ActualHeight < 1 || _dry.Device is null) return;
-        var device = _dry.Device;
-        _wetChain?.Dispose();
-        _wetChain = new CanvasSwapChain(device, (float)ActualWidth, (float)ActualHeight, 96f * RasterScale,
-            DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, CanvasAlphaMode.Premultiplied);
-        _wetPanel.SwapChain = _wetChain;
-        PresentWet();
-    }
-
-    private void ResizeWetChain()
-    {
-        if (ActualWidth < 1 || ActualHeight < 1) return;
-        if (_wetChain is null) { if (_dry.ReadyToDraw) CreateWetChain(); return; }
-        try
-        {
-            _wetChain.ResizeBuffers((float)ActualWidth, (float)ActualHeight, 96f * RasterScale);
-            PresentWet();
-        }
-        catch (Exception) { CreateWetChain(); }
-    }
-
-    /// <summary>Draws and presents the wet layer immediately (called from pointer handlers).</summary>
+    /// <summary>Composes the dry bitmap and the wet layer and presents immediately (called from pointer handlers).</summary>
     private void PresentWet()
     {
         _wetDirty = false;
-        if (_wetChain is null) return;
+        if (_chain is null || _dryTarget is null) return;
         try
         {
-            using (var ds = _wetChain.CreateDrawingSession(Microsoft.UI.Colors.Transparent))
-                Controller.DrawWet(ds, _wetChain.Device);
-            _wetChain.Present(0);
+            using (var ds = _chain.CreateDrawingSession(_workspace))
+            {
+                ds.DrawImage(_dryTarget, 0, 0);
+                Controller.DrawWet(ds, _device);
+            }
+            _chain.Present(0);
         }
-        catch (Exception ex) when (_wetChain.Device.IsDeviceLost(ex.HResult))
+        catch (Exception ex) when (_device.IsDeviceLost(ex.HResult))
         {
-            _wetChain.Device.RaiseDeviceLost();
+            RecoverDevice();
         }
     }
 
-    public void InvalidateDry() => _dry.Invalidate();
-
     public void InvalidateWet()
     {
-        // Coalesce multiple requests within one input dispatch.
-        if (_wetDirty) return;
+        // Coalesce multiple requests within one input dispatch; a frame in progress presents anyway.
+        if (_wetDirty || _inFrame) return;
         _wetDirty = true;
         PresentWet();
     }

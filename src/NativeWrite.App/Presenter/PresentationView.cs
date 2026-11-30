@@ -877,6 +877,7 @@ public sealed class PresentationView : Grid, IDocumentView
             var acc = new KeyboardAccelerator { Key = key, Modifiers = mods };
             acc.Invoked += (_, e) => { a(); e.Handled = true; };
             KeyboardAccelerators.Add(acc);
+            KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; // no "Ctrl+Z" tooltips over the page
         }
         K(VirtualKey.F5, VirtualKeyModifiers.None, () => _ = PresentAsync(0));
         K(VirtualKey.F5, VirtualKeyModifiers.Shift, () => _ = PresentAsync(_canvas.State.Slide));

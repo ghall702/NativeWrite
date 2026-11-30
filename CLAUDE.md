@@ -47,8 +47,11 @@ real Windows build, x64 and ARM64, and produces installers.
    `InkPresenter`/`CoreInkPresenterHost` can't live in the WinUI (lifted composition) tree. See
    `docs/ARCHITECTURE.md#windows-ink-investigation`. Input = WinUI pointer events +
    `GetIntermediatePoints` (coalesced history, same data as `GetPointerPenInfoHistory`).
-3. **Two render layers.** *Wet*: `CanvasSwapChainPanel`, redrawn and `Present(0)`-ed directly from the
-   pointer handler (no wait for the XAML frame). *Dry*: `CanvasControl` drawing per-page GPU caches at
+3. **Two render layers, one swap chain.** *Dry*: an offscreen `CanvasRenderTarget` with per-page GPU
+   caches, re-rendered at most once per frame on `CompositionTarget.Rendering` (subscribed only while
+   dirty). *Wet*: live ink drawn over a blit of the dry bitmap into one opaque `CanvasSwapChainPanel`,
+   `Present(0)`-ed directly from the pointer handler. (A CanvasControl under a transparent swap chain
+   showed no pages on a real Surface — don't reintroduce stacked GPU surfaces.) Caches use
    third-octave zoom buckets; vector fallback beyond 4096 px caches; incremental stroke append on
    commit; hand-off keeps a new stroke on the wet layer until the dry layer has drawn it.
 4. **Raw samples are the source of truth.** Strokes store unsmoothed `InkPoint`s (page mm, pressure,

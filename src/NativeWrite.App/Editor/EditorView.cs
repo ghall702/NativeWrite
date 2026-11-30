@@ -377,6 +377,7 @@ public sealed class EditorView : Grid
                 a(); e.Handled = true;
             };
             KeyboardAccelerators.Add(acc);
+            KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; // no "Ctrl+Z" tooltips over the page
         }
         var ctrl = VirtualKeyModifiers.Control;
         K(VirtualKey.Z, ctrl, Controller.PerformUndo);
