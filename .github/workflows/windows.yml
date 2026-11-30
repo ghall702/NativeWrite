@@ -77,7 +77,7 @@ jobs:
             installer/Output/*.zip
 
   # Every successful push build becomes a GitHub Release with the installers attached
-  # (pre-release unless it comes from a v* tag), so there is always a downloadable setup .exe.
+  # so releases/latest always has a downloadable setup .exe.
   release:
     needs: package
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -97,7 +97,7 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v0.1.{0}', github.run_number) }}
           name: NativeWrite ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('0.1.{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          prerelease: false   # GitHub's /releases/latest skips pre-releases; every build should be downloadable there
           make_latest: true
           files: dist/*
           body: |
