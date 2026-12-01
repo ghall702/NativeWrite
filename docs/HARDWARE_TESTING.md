@@ -126,5 +126,5 @@ Enable **Settings → Show performance overlay** (or `Ctrl+Shift+F12`) during te
 
 | Area | Status |
 |---|---|
-| First run on a Surface (2026-11-30, user report) | Pen input and live ink worked; capture, library thumbnails and page overview showed the ink. **Bug:** the page layer never appeared — committed strokes vanished and the canvas stayed white. Fixed by composing pages and live ink into one opaque swap chain (`InkCanvasHost`); **re-test §3 and §11 on the next build.** A stray "Ctrl+Z" accelerator tooltip over the page was also removed. |
+| First run on a Surface (2026-11-30, user report) | Pen input and live ink worked; capture, library thumbnails and page overview showed the ink. **Bug:** the page layer never appeared — committed strokes vanished and the canvas stayed white. Fixed by composing pages and live ink into one opaque swap chain (`InkCanvasHost`). **Confirmed working on the Surface with v0.1.10 (2026-12-01, user report).** The full §3/§11 checklists are still to run. A stray "Ctrl+Z" accelerator tooltip over the page was also removed. |
 | Everything else | **Not yet run on hardware.** Engine behaviour is covered by automated tests on Linux (PDF ink round-trip, markup, rotation, flatten, progressive open; PPTX edit/save/reopen, show, ink commit). The Windows UI, COM automation, overlay window and printing have only been compiled. |
