@@ -11,11 +11,11 @@ namespace NativeWrite.Capture;
 /// </summary>
 internal static unsafe class TrayHost
 {
-    public const string WindowClass = "NativeWriteCaptureHost";
-    public const uint WM_CAPTURE_REQUEST = WM_APP + 10;   // wParam = CaptureMode + 1 (0 = default)
+    public const string WindowClass = NativeWrite.Ipc.CaptureMessages.HostWindowClass;
+    public const uint WM_CAPTURE_REQUEST = NativeWrite.Ipc.CaptureMessages.CaptureRequest;   // wParam = CaptureMode + 1 (0 = default), lParam = flags
     private const uint WM_TRAY = WM_APP + 1;
     private const int HotkeyId = 1;
-    private const int CmdDisplay = 100, CmdWindow = 101, CmdRegion = 102, CmdAll = 103, CmdOpen = 110, CmdExit = 111, CmdSaveImage = 120, CmdClipboard = 121;
+    private const int CmdDisplay = 100, CmdWindow = 101, CmdRegion = 102, CmdAll = 103, CmdOpen = 110, CmdExit = 111, CmdSaveImage = 120, CmdClipboard = 121, CmdFloating = 130;
 
     private static nint _hwnd, _hook, _icon;
     private static nint _lastForeground;
@@ -35,6 +35,7 @@ internal static unsafe class TrayHost
         if (!CaptureEngine.IsIgnorable(fg)) _lastForeground = fg;
         AddTrayIcon();
         RegisterHotkey();
+        if (NativeWrite.Ipc.CaptureButtonState.Load().Visible) ShowFloatingButton();
 
         while (GetMessage(out var msg, 0, 0, 0) > 0)
         {
@@ -42,6 +43,7 @@ internal static unsafe class TrayHost
             DispatchMessage(msg);
         }
 
+        FloatingButton.Hide();
         RemoveTrayIcon();
         UnregisterHotKey(_hwnd, HotkeyId);
         if (_hook != 0) UnhookWinEvent(_hook);
@@ -77,15 +79,32 @@ internal static unsafe class TrayHost
     private static void OnForeground(nint hook, uint evt, nint hwnd, int idObject, int idChild, uint thread, uint time)
     {
         if (!CaptureEngine.IsIgnorable(hwnd)) _lastForeground = hwnd;
+        // A newly activated window (e.g. a slide show starting) may be topmost too: stay above it.
+        FloatingButton.BringToTop();
     }
 
-    private static void DoCapture(CaptureMode? mode)
+    private static void DoCapture(CaptureMode? mode, NativeWrite.Ipc.CaptureRequestFlags flags)
     {
         _prefs = Program.LoadPreferences(); // pick up settings changed in the app
-        Program.CaptureAndDeliver(mode ?? _prefs.DefaultCaptureMode, _lastForeground);
+        Program.CaptureAndDeliver(mode ?? _prefs.DefaultCaptureMode, _lastForeground, flags);
     }
 
-    private static void ShowMenu()
+    private static void ShowFloatingButton() =>
+        FloatingButton.Show(
+            // The button never takes focus, so the window under it is still the one being captured.
+            () => DoCapture(null, NativeWrite.Ipc.CaptureRequestFlags.None),
+            p => ShowMenu(p, fromButton: true));
+
+    private static void SetFloating(bool on)
+    {
+        var st = NativeWrite.Ipc.CaptureButtonState.Load();
+        (st with { Visible = on }).Save();
+        if (on) ShowFloatingButton(); else FloatingButton.Hide();
+    }
+
+    private static void ShowMenu() { GetCursorPos(out var pt); ShowMenu(pt, fromButton: false); }
+
+    private static void ShowMenu(POINT pt, bool fromButton)
     {
         nint menu = CreatePopupMenu();
         AppendMenu(menu, MF_STRING, CmdDisplay, "Capture current display");
@@ -96,24 +115,29 @@ internal static unsafe class TrayHost
         AppendMenu(menu, MF_STRING, CmdSaveImage, "Save screenshot as image (Pictures)");
         AppendMenu(menu, MF_STRING, CmdClipboard, "Copy screenshot to clipboard");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AppendMenu(menu, FloatingButton.IsVisible ? MF_STRING | MF_CHECKED : MF_STRING, CmdFloating,
+            fromButton ? "Hide this button" : "Floating capture button (works over full-screen slide shows)");
         AppendMenu(menu, MF_STRING, CmdOpen, "Open NativeWrite");
         AppendMenu(menu, MF_STRING, CmdExit, "Exit NativeWrite Capture");
-        GetCursorPos(out var pt);
         SetForegroundWindow(_hwnd); // documented requirement so the menu dismisses correctly
         int cmd = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, pt.X, pt.Y, 0, _hwnd, 0);
         DestroyMenu(menu);
         switch (cmd)
         {
-            case CmdDisplay: DoCapture(CaptureMode.CurrentDisplay); break;
-            case CmdWindow: DoCapture(CaptureMode.ActiveWindow); break;
-            case CmdRegion: DoCapture(CaptureMode.Region); break;
-            case CmdAll: DoCapture(CaptureMode.AllDisplays); break;
-            case CmdSaveImage: Program.CaptureOnly(_prefs.DefaultCaptureMode, _lastForeground, toClipboard: false, _hwnd); break;
-            case CmdClipboard: Program.CaptureOnly(_prefs.DefaultCaptureMode, _lastForeground, toClipboard: true, _hwnd); break;
+            // The menu itself took the foreground: FromClick gives it back to the user's window first.
+            case CmdDisplay: DoCapture(CaptureMode.CurrentDisplay, Click); break;
+            case CmdWindow: DoCapture(CaptureMode.ActiveWindow, Click); break;
+            case CmdRegion: DoCapture(CaptureMode.Region, Click); break;
+            case CmdAll: DoCapture(CaptureMode.AllDisplays, Click); break;
+            case CmdSaveImage: Program.CaptureOnly(_prefs.DefaultCaptureMode, _lastForeground, toClipboard: false, _hwnd, Click); break;
+            case CmdClipboard: Program.CaptureOnly(_prefs.DefaultCaptureMode, _lastForeground, toClipboard: true, _hwnd, Click); break;
+            case CmdFloating: SetFloating(!FloatingButton.IsVisible); break;
             case CmdOpen: Program.OpenApp(); break;
             case CmdExit: PostQuitMessage(0); break;
         }
     }
+
+    private const NativeWrite.Ipc.CaptureRequestFlags Click = NativeWrite.Ipc.CaptureRequestFlags.FromClick;
 
     [UnmanagedCallersOnly]
     private static nint WndProc(nint hwnd, uint msg, nint wParam, nint lParam)
@@ -125,7 +149,7 @@ internal static unsafe class TrayHost
                 case WM_TRAY:
                 {
                     uint evt = (uint)(lParam & 0xFFFF);
-                    if (evt is WM_LBUTTONUP or 0x0400 /* NIN_SELECT */) DoCapture(null);
+                    if (evt is WM_LBUTTONUP or 0x0400 /* NIN_SELECT */) DoCapture(null, Click);
                     else if (evt is WM_RBUTTONUP or WM_CONTEXTMENU) ShowMenu();
                     return 0;
                 }
@@ -133,10 +157,13 @@ internal static unsafe class TrayHost
                     // The foreground window is still the app the user is working in.
                     var fg = GetForegroundWindow();
                     if (!CaptureEngine.IsIgnorable(fg)) _lastForeground = fg;
-                    DoCapture(null);
+                    DoCapture(null, NativeWrite.Ipc.CaptureRequestFlags.None);
                     return 0;
                 case WM_CAPTURE_REQUEST:
-                    DoCapture(wParam == 0 ? null : (CaptureMode)(wParam - 1));
+                    DoCapture(wParam == 0 ? null : (CaptureMode)(wParam - 1), (NativeWrite.Ipc.CaptureRequestFlags)(int)lParam);
+                    return 0;
+                case NativeWrite.Ipc.CaptureMessages.SetFloatingButton:
+                    SetFloating(wParam != 0);
                     return 0;
                 case WM_DESTROY:
                     PostQuitMessage(0);

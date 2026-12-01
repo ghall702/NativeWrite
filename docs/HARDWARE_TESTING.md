@@ -66,6 +66,14 @@ Enable **Settings → Show performance overlay** (or `Ctrl+Shift+F12`) during te
 - [ ] Settings → Move library to another drive; reopen; all notes present.
 - [ ] Copy the library to a second PC, "Use a different folder…": notes, folders, dates intact.
 
+## 7a. Capture timing and floating button
+- [ ] Click the pinned taskbar shortcut 10× over different apps: no taskbar flyout, pressed button or NativeWrite window in any screenshot.
+- [ ] Tray icon inside the hidden-icons (^) flyout: the flyout is not in the screenshot.
+- [ ] Screenshot button inside NativeWrite: the app's minimise animation is not in the screenshot.
+- [ ] Settings › Floating capture button on: button appears at the right edge; drag it (pen, touch, mouse); position survives a restart.
+- [ ] PowerPoint full-screen slide show: the button stays on top; tapping it captures the slide without ending the show's keyboard focus; the button is not in the screenshot.
+- [ ] Mixed-DPI monitors: dragging the button to the other display resizes it crisply.
+
 ## 8. Crash recovery
 - [ ] While writing, kill `NativeWrite.exe` in Task Manager; relaunch → same note reopens with
       "recovered" notice; at most the last ~2 s of ink missing.
@@ -127,4 +135,5 @@ Enable **Settings → Show performance overlay** (or `Ctrl+Shift+F12`) during te
 | Area | Status |
 |---|---|
 | First run on a Surface (2026-11-30, user report) | Pen input and live ink worked; capture, library thumbnails and page overview showed the ink. **Bug:** the page layer never appeared — committed strokes vanished and the canvas stayed white. Fixed by composing pages and live ink into one opaque swap chain (`InkCanvasHost`). **Confirmed working on the Surface with v0.1.10 (2026-12-01, user report).** The full §3/§11 checklists are still to run. A stray "Ctrl+Z" accelerator tooltip over the page was also removed. |
+| Capture from the taskbar (2026-12-01, user report) | Sometimes captured the shell/app UI mid-animation ("weird overlay"). Captures now wait for the screen to settle; floating button added. **Re-test §7a.** |
 | Everything else | **Not yet run on hardware.** Engine behaviour is covered by automated tests on Linux (PDF ink round-trip, markup, rotation, flatten, progressive open; PPTX edit/save/reopen, show, ink commit). The Windows UI, COM automation, overlay window and printing have only been compiled. |

@@ -25,13 +25,21 @@ internal static class ShellIntegration
         catch (Exception ex) { Services.Log.Error("Autostart registration failed", ex); }
     }
 
+    /// <summary>Shows or hides the floating capture button (starts the tray companion if needed).</summary>
+    public static void SetFloatingCaptureButton(bool on)
+    {
+        try { Process.Start(new ProcessStartInfo(CaptureExePath, on ? "--floating-button on" : "--floating-button off") { UseShellExecute = false }); }
+        catch (Exception ex) { Services.Log.Error("Could not reach NativeWrite Capture", ex); }
+    }
+
     /// <summary>Asks the capture companion to capture (it captures before NativeWrite comes forward).</summary>
     public static bool LaunchCapture(string? mode, bool hideAppFirst)
     {
         try
         {
             var args = mode is null ? "--capture-now" : $"--capture-now --mode {mode}";
-            if (hideAppFirst) args += " --delay 250";
+            // The companion waits until NativeWrite's windows have actually left the screen.
+            if (hideAppFirst) args += " --after-app-hides";
             Process.Start(new ProcessStartInfo(CaptureExePath, args) { UseShellExecute = false });
             return true;
         }

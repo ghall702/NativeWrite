@@ -169,6 +169,14 @@ public sealed class SettingsView : Grid
         var autostart = new ToggleSwitch { Header = "Start NativeWrite Capture with Windows (tray icon)", IsOn = _p.StartCaptureWithWindows };
         autostart.Toggled += (_, _) => { _p.StartCaptureWithWindows = autostart.IsOn; ShellIntegration.SetCaptureAutostart(autostart.IsOn); Changed(); };
         cap.Children.Add(autostart);
+        var floating = new ToggleSwitch
+        {
+            Header = "Floating capture button — stays on top of everything, even full-screen PowerPoint slide shows",
+            IsOn = NativeWrite.Ipc.CaptureButtonState.Load().Visible,
+        };
+        floating.Toggled += (_, _) => ShellIntegration.SetFloatingCaptureButton(floating.IsOn);
+        cap.Children.Add(floating);
+        cap.Children.Add(Note("Tap the button to capture the screen (the button never appears in the screenshot). Drag it anywhere; right-click or press and hold with the pen for more options."));
         cap.Children.Add(Note("Tip: pin \"NativeWrite Capture\" from the Start menu to your taskbar — one click captures your screen and opens it ready to write on. Captures stay on this computer."));
 
         // ---- Accessibility & performance ----

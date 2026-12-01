@@ -155,3 +155,27 @@ public class RecentDocumentsTests
         Assert.Equal(DocumentKind.Pdf, back.RecentDocuments[0].Kind);
     }
 }
+
+public class CaptureButtonStateTests
+{
+    [Fact]
+    public void RoundTrips_AndDefaultsToHiddenWhenMissingOrCorrupt()
+    {
+        var dir = TestUtil.TempDir();
+        var path = Path.Combine(dir, "capture-button.txt");
+        Assert.False(NativeWrite.Ipc.CaptureButtonState.Load(path).Visible);
+
+        new NativeWrite.Ipc.CaptureButtonState(true, -1200, 340).Save(path); // negative X: a display left of the primary
+        var back = NativeWrite.Ipc.CaptureButtonState.Load(path);
+        Assert.Equal(new NativeWrite.Ipc.CaptureButtonState(true, -1200, 340), back);
+
+        (back with { Visible = false }).Save(path);
+        Assert.Equal(new NativeWrite.Ipc.CaptureButtonState(false, -1200, 340), NativeWrite.Ipc.CaptureButtonState.Load(path));
+
+        new NativeWrite.Ipc.CaptureButtonState(true, null, null).Save(path);
+        Assert.Equal(new NativeWrite.Ipc.CaptureButtonState(true, null, null), NativeWrite.Ipc.CaptureButtonState.Load(path));
+
+        File.WriteAllText(path, "garbage here");
+        Assert.False(NativeWrite.Ipc.CaptureButtonState.Load(path).Visible);
+    }
+}

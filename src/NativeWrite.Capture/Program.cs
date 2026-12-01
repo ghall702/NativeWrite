@@ -9,7 +9,8 @@ namespace NativeWrite.Capture;
 /// NativeWrite Capture.
 ///   (no arguments)   one-click capture — the pinned taskbar / Start menu shortcut
 ///   --tray           resident tray icon + global shortcut (optionally started with Windows)
-///   --capture-now [--mode CurrentDisplay|ActiveWindow|Region|AllDisplays] [--delay ms]
+///   --capture-now [--mode CurrentDisplay|ActiveWindow|Region|AllDisplays] [--after-app-hides]
+///   --floating-button on|off   show/hide the floating capture button (starts the tray if needed)
 /// The screen is always captured before NativeWrite is asked to come to the foreground.
 /// </summary>
 public static class Program
@@ -18,6 +19,8 @@ public static class Program
     public static int Main(string[] args)
     {
         bool tray = args.Contains("--tray");
+        string? floating = null;
+        for (int i = 0; i < args.Length - 1; i++) if (args[i] == "--floating-button") floating = args[i + 1];
         CaptureMode? mode = null;
         int delay = 0;
         for (int i = 0; i < args.Length - 1; i++)
@@ -29,23 +32,40 @@ public static class Program
         using var mutex = new Mutex(true, $@"Local\NativeWrite.Capture.Tray.{Environment.UserName}", out bool firstTray);
         nint trayWindow = FindWindow(TrayHost.WindowClass, null);
 
+        if (floating is not null)
+        {
+            bool on = floating.Equals("on", StringComparison.OrdinalIgnoreCase);
+            var st = CaptureButtonState.Load();
+            (st with { Visible = on }).Save();
+            if (trayWindow != 0) { PostMessage(trayWindow, CaptureMessages.SetFloatingButton, on ? 1 : 0, 0); return 0; }
+            if (!on || !firstTray) return 0;
+            return TrayHost.Run(); // the button lives in the resident companion
+        }
+
         if (tray)
         {
             if (!firstTray || trayWindow != 0) return 0; // already resident
             return TrayHost.Run();
         }
 
-        if (delay > 0) Thread.Sleep(delay);
+        // Who asked decides how long to wait for the screen to settle (see ScreenSettle):
+        //   the app minimising itself (--after-app-hides, or the older --delay) / a click on the
+        //   pinned taskbar or Start shortcut (no arguments) / an explicit --capture-now (none).
+        var flags = args.Contains("--after-app-hides") || delay > 0 ? CaptureRequestFlags.AppHiding
+            : args.Contains("--capture-now") ? CaptureRequestFlags.None : CaptureRequestFlags.FromClick;
 
         // A resident tray instance knows which window the user was really using: delegate to it.
         if (trayWindow != 0)
         {
-            PostMessage(trayWindow, TrayHost.WM_CAPTURE_REQUEST, mode is null ? 0 : (nint)mode.Value + 1, 0);
+            // We were just started by the user, so we may let the companion restore their window.
+            GetWindowThreadProcessId(trayWindow, out uint trayPid);
+            AllowSetForegroundWindow((int)trayPid);
+            PostMessage(trayWindow, CaptureMessages.CaptureRequest, mode is null ? 0 : (nint)mode.Value + 1, (nint)flags);
             return 0;
         }
 
         var prefs = LoadPreferences();
-        CaptureAndDeliver(mode ?? prefs.DefaultCaptureMode, GetForegroundWindow());
+        CaptureAndDeliver(mode ?? prefs.DefaultCaptureMode, GetForegroundWindow(), flags);
         return 0;
     }
 
@@ -59,11 +79,12 @@ public static class Program
         catch { return new AppPreferences(); }
     }
 
-    internal static void CaptureAndDeliver(CaptureMode mode, nint preferredWindow)
+    internal static void CaptureAndDeliver(CaptureMode mode, nint preferredWindow, CaptureRequestFlags flags)
     {
+        ScreenSettle.Wait(flags, preferredWindow);
         var sw = Stopwatch.StartNew();
         CapturedImage? img;
-        try { img = CaptureEngine.Capture(mode, preferredWindow); }
+        try { using (FloatingButton.HiddenForCapture()) img = CaptureEngine.Capture(mode, preferredWindow); }
         catch (Exception ex) { Trace("Capture failed: " + ex); return; }
         if (img is null) return; // cancelled region selection
         Trace($"Captured {mode} {img.Width}x{img.Height} in {sw.ElapsedMilliseconds} ms");
@@ -73,10 +94,11 @@ public static class Program
     }
 
     /// <summary>Capture without opening NativeWrite: save a PNG to Pictures or copy to the clipboard.</summary>
-    internal static void CaptureOnly(CaptureMode mode, nint preferredWindow, bool toClipboard, nint owner)
+    internal static void CaptureOnly(CaptureMode mode, nint preferredWindow, bool toClipboard, nint owner, CaptureRequestFlags flags)
     {
+        ScreenSettle.Wait(flags, preferredWindow);
         CapturedImage? img;
-        try { img = CaptureEngine.Capture(mode, preferredWindow); }
+        try { using (FloatingButton.HiddenForCapture()) img = CaptureEngine.Capture(mode, preferredWindow); }
         catch (Exception ex) { Trace("Capture failed: " + ex); return; }
         if (img is null) return;
         try

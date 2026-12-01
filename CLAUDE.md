@@ -77,6 +77,10 @@ real Windows build, x64 and ARM64, and produces installers.
     non-shell foreground window via `SetWinEventHook`; GDI BitBlt of the DWM-composed desktop
     (PMv2 → physical pixels; protected content stays black). Delivery: PNG in inbox + named pipe
     (`PipeOptions.CurrentUserOnly`), falling back to launching `NativeWrite.exe --capture`.
+    Click-triggered captures first wait for the screen to settle (`ScreenSettle`: shell flyouts,
+    taskbar press, NativeWrite's own minimise animation, then `DwmFlush`); hotkey captures don't.
+    Optional floating capture button (`FloatingButton`: layered, topmost, `WS_EX_NOACTIVATE`,
+    `WDA_EXCLUDEFROMCAPTURE`) works over full-screen slide shows; state in `capture-button.txt`.
 11. **Only documented Windows APIs.** No Explorer injection or unsupported taskbar hacks. Taskbar
     presence = pinnable Start-menu shortcut for `NativeWriteCapture.exe` + tray icon.
 

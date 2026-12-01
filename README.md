@@ -90,6 +90,7 @@ Pin **NativeWrite Capture** to your taskbar. Looking at a webpage, slide or PDF?
 screen is captured *before* NativeWrite comes forward, then it opens in a note, locked in place, with your
 pen ready. Also: active window, region, all displays, a tray menu and a global shortcut (`Ctrl+Alt+S`).
 Multi-monitor and mixed-DPI aware, local-only, and protected content stays protected.
+Turn on the **floating capture button** (Settings › Screen capture) to capture with the pen even over a full-screen PowerPoint slide show. The button never shows up in your screenshots.
 
 ### 💾 Your notes are just files
 Every note is **one portable `.nwnote` file** — pages, ink, screenshots, thumbnail and its created/edited
