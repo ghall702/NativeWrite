@@ -126,6 +126,10 @@ public sealed class SettingsView : Grid
         makeDefault.Click += async (_, _) => await FileAssociations.OpenDefaultAppsSettingsAsync();
         docs.Children.Add(makeDefault);
         docs.Children.Add(Note("This opens Windows Settings › Default apps › NativeWrite. Choose NativeWrite for .pdf there (and for .pptx if you like)."));
+        var autoPdf = new ToggleSwitch { Header = "Save my handwriting into the PDF automatically (the file itself updates — great for OneDrive)", IsOn = _p.AutoSavePdfs };
+        autoPdf.Toggled += (_, _) => { _p.AutoSavePdfs = autoPdf.IsOn; Changed(); };
+        docs.Children.Add(autoPdf);
+        docs.Children.Add(Note("Changes are written a moment after you stop writing, as standard PDF annotations that Edge, Acrobat and other apps show. If the PDF was changed on another device while open here, NativeWrite asks before overwriting it."));
         var pdfBar = new ToggleSwitch { Header = "Show the handwriting toolbar when opening PDFs", IsOn = _p.PdfToolbarVisible };
         pdfBar.Toggled += (_, _) => { _p.PdfToolbarVisible = pdfBar.IsOn; Changed(); };
         docs.Children.Add(pdfBar);

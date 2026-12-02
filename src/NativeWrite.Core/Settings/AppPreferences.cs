@@ -67,6 +67,8 @@ public sealed class AppPreferences
 
     /// <summary>Show the handwriting toolbar when opening PDFs (pen writes either way).</summary>
     public bool PdfToolbarVisible { get; set; } = true;
+    /// <summary>Write handwriting and highlights into the PDF file itself shortly after each change.</summary>
+    public bool AutoSavePdfs { get; set; } = true;
     /// <summary>Last page/zoom per external document (PDF, presentation), most recent first.</summary>
     public List<DocumentViewMemory> DocumentViews { get; set; } = new();
     /// <summary>Recently opened documents of every kind, most recent first.</summary>

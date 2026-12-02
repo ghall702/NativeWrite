@@ -19,6 +19,18 @@ public sealed record PdfSearchHit(int PageIndex, int CharIndex, int Length, IRea
 
 public sealed record PdfLinkMm(RectF RectMm, int TargetPage, string? Uri);
 
+/// <summary>The ink to write into the PDF, captured on the UI thread (see <see cref="PdfSession.CaptureForSave"/>).</summary>
+public sealed record PdfSaveSnapshot(IReadOnlyList<(int PageIndex, IReadOnlyList<Stroke> Strokes)> Pages, long Signature, long InkVersion);
+
+/// <summary>Ink was being loaded while saving was attempted; nothing was written. Try again shortly.</summary>
+public sealed class PdfSaveRetryException() : IOException("The PDF is busy loading ink; try saving again.");
+
+/// <summary>The file changed on disk (another app, or OneDrive syncing a newer version) since NativeWrite read or wrote it.</summary>
+public sealed class PdfChangedOnDiskException(string path) : IOException($"{System.IO.Path.GetFileName(path)} was changed outside NativeWrite.")
+{
+    public string FilePath { get; } = path;
+}
+
 /// <summary>
 /// An open PDF in NativeWrite: the PDFium document (structure, text, annotations, saving) plus a
 /// NativeWrite ink layer whose pages mirror the PDF's pages in page-relative millimetres. Opening
@@ -59,6 +71,7 @@ public sealed class PdfSession : IDisposable
     {
         Layer.LoadExistingStrokes(page, strokes);
         foreach (var s in strokes) _savedInk += StrokeHash(s, page);
+        if (page.ExternalBackground is { } key) lock (_inkLock) _inkInFlight.Remove(key);
     }
 
     public PdfDocument Document { get; }
@@ -77,9 +90,9 @@ public sealed class PdfSession : IDisposable
     public static PdfSession Open(string path, string? password = null)
     {
         var sw = Stopwatch.StartNew();
+        var stamp = Stamp(path);
         var doc = PdfDocument.Open(path, password, progressivePageSizes: true);
-        var s = new PdfSession(doc) { OpenTime = sw.Elapsed };
-        return s;
+        return new PdfSession(doc) { OpenTime = sw.Elapsed, _diskStamp = stamp };
     }
 
     public static PdfSession OpenBytes(byte[] data, string name = "Document")
@@ -113,10 +126,21 @@ public sealed class PdfSession : IDisposable
     /// </summary>
     public IReadOnlyList<Stroke>? TakeStoredInk(int index)
     {
+        // Inside the PDFium gate so a background save (which holds the gate) never sees a page
+        // half-lifted; until AdoptStoredInk runs the strokes are "in flight" and saving waits.
+        using var g = PdfiumGate.Enter(GatePriority.Prefetch);
         var key = Document.GetPage(index).Key;
-        lock (_inkLock) if (!_inkLoaded.Add(key)) return null;
+        lock (_inkLock)
+        {
+            if (!_inkLoaded.Add(key)) return null;
+            _inkInFlight.Add(BackgroundKey(key));
+            _inkVersion++;
+        }
         return InkAnnotationStore.Detach(Document, index);
     }
+
+    private readonly HashSet<string> _inkInFlight = new();
+    private long _inkVersion;
 
     // ---- Coordinates ---------------------------------------------------------------------------
 
@@ -203,13 +227,52 @@ public sealed class PdfSession : IDisposable
     /// <summary>
     /// Saves ink and markup into the PDF (standard annotations, atomic replace). The ink stays
     /// editable in NativeWrite and in other PDF apps. <paramref name="path"/> null = same file.
+    /// Call on the UI thread; use <see cref="CaptureForSave"/> + <see cref="Save(PdfSaveSnapshot, string?, bool, bool)"/>
+    /// to write from a background thread.
     /// </summary>
     public void Save(string? path = null, bool becomeDocumentPath = true)
     {
+        var snap = CaptureForSave() ?? throw new PdfSaveRetryException();
+        Save(snap, path, becomeDocumentPath);
+    }
+
+    /// <summary>
+    /// The layer's ink at this moment (UI thread). Null while stored ink is being lifted into the
+    /// layer — try again a moment later.
+    /// </summary>
+    public PdfSaveSnapshot? CaptureForSave()
+    {
+        lock (_inkLock)
+        {
+            if (_inkInFlight.Count > 0) return null;
+            var pages = new List<(int, IReadOnlyList<Stroke>)>();
+            for (int i = 0; i < Layer.Pages.Count; i++)
+                if (!Layer.Pages[i].Strokes.IsEmpty) pages.Add((i, Layer.Pages[i].Strokes));
+            return new PdfSaveSnapshot(pages, InkSignature(), _inkVersion);
+        }
+    }
+
+    /// <summary>
+    /// Writes a snapshot into the PDF from any thread. Holds the PDFium gate for the whole
+    /// write → save → detach sequence so no page is rendered with the ink temporarily inside it.
+    /// <paramref name="checkDisk"/>: refuse to overwrite a file another app or device changed since
+    /// NativeWrite last read or wrote it (<see cref="PdfChangedOnDiskException"/>).
+    /// </summary>
+    public void Save(PdfSaveSnapshot snap, string? path = null, bool becomeDocumentPath = true, bool checkDisk = false)
+    {
         path ??= Document.FilePath ?? throw new InvalidOperationException("Choose where to save the PDF.");
-        var written = WriteInk();
+        using var g = PdfiumGate.Enter(GatePriority.Background);
+        lock (_inkLock) if (_inkVersion != snap.InkVersion || _inkInFlight.Count > 0) throw new PdfSaveRetryException();
+        if (checkDisk && ChangedOnDisk()) throw new PdfChangedOnDiskException(path);
+        var written = new List<int>();
         try
         {
+            foreach (var (i, strokes) in snap.Pages)
+            {
+                if (i >= Document.PageCount) continue;
+                InkAnnotationStore.Write(Document, i, strokes);
+                written.Add(i);
+            }
             Document.Save(path, new SaveOptions { BecomeDocumentPath = becomeDocumentPath });
         }
         finally
@@ -217,20 +280,43 @@ public sealed class PdfSession : IDisposable
             // Lift the ink back into the layer's ownership (the document in memory stays ink-free).
             foreach (var i in written) InkAnnotationStore.Detach(Document, i);
         }
-        if (becomeDocumentPath) { Layer.TakeSnapshot(); _savedInk = InkSignature(); }
+        if (becomeDocumentPath)
+        {
+            _savedInk = snap.Signature;
+            _diskStamp = Stamp(path);
+        }
     }
 
-    private List<int> WriteInk()
+    // ---- Changes made outside NativeWrite (OneDrive sync, another app) ----------------------------
+
+    private (DateTime WriteUtc, long Length)? _diskStamp;
+
+    private static (DateTime, long)? Stamp(string? path)
     {
-        var written = new List<int>();
-        for (int i = 0; i < Layer.Pages.Count && i < Document.PageCount; i++)
+        try { var f = new FileInfo(path!); return f.Exists ? (f.LastWriteTimeUtc, f.Length) : null; }
+        catch { return null; }
+    }
+
+    /// <summary>True when the file on disk is no longer the version NativeWrite opened or last saved.</summary>
+    public bool ChangedOnDisk()
+    {
+        if (Document.FilePath is null || _diskStamp is null) return false;
+        var now = Stamp(Document.FilePath);
+        return now is null || now != _diskStamp;
+    }
+
+    /// <summary>Accept the file on disk as it is now (e.g. after the user chose to overwrite it).</summary>
+    public void AcceptDiskVersion() => _diskStamp = Stamp(Document.FilePath);
+
+    /// <summary>False when the PDF can't be written in place (read-only file or folder, no path).</summary>
+    public bool CanSaveInPlace
+    {
+        get
         {
-            var strokes = Layer.Pages[i].Strokes;
-            if (strokes.IsEmpty) continue;
-            InkAnnotationStore.Write(Document, i, strokes);
-            written.Add(i);
+            var p = Document.FilePath;
+            if (p is null) return false;
+            try { return File.Exists(p) && !new FileInfo(p).IsReadOnly; } catch { return false; }
         }
-        return written;
     }
 
     /// <summary>Exports a copy with the ink burned into the page content (prints and displays everywhere).</summary>

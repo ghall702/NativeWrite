@@ -95,6 +95,9 @@ real Windows build, x64 and ARM64, and produces installers.
     never loads PDFium.
 15. **PDF safety.** No JavaScript (non-V8 PDFium, no JS platform), no launch actions, external links
     only after confirmation. Ink saves as standard `/Ink` annotations (+ `/NWInk` raw samples).
+    Autosave writes the open PDF in place (`PdfAutoSaver`): snapshot on the UI thread
+    (`CaptureForSave`), write off-thread holding the PDFium gate for write→save→detach, never while
+    stored ink is in flight, never over a file changed on disk since open/last save (ask: keep both / replace).
 16. **File associations by registration only** (ProgIDs, OpenWithProgids, Capabilities,
     RegisteredApplications); the default choice is the user's, via `ms-settings:defaultapps`.
 

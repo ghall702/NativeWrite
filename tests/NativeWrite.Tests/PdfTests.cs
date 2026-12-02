@@ -104,6 +104,86 @@ public class PdfTests
     }
 
     [Fact]
+    public async Task Autosave_WritesIntoTheSameFile_FromABackgroundThread()
+    {
+        // A worksheet in a synced folder: annotate, save in place, reopen elsewhere and see the ink.
+        var path = Path.Combine(TestUtil.TempDir(), "worksheet.pdf");
+        File.Copy(MakePdf(), path);
+        using (var s = PdfSession.Open(path))
+        {
+            Assert.True(s.CanSaveInPlace);
+            new UndoManager(s.Layer).Execute(new ReplaceContentCommand("ink", s.Layer.Pages[0], addStrokes: new[] { TestUtil.Line(20, 20, 90, 30) }));
+            var snap = s.CaptureForSave()!;
+            // More writing after the snapshot is not lost: it stays unsaved for the next autosave.
+            new UndoManager(s.Layer).Execute(new ReplaceContentCommand("more", s.Layer.Pages[1], addStrokes: new[] { TestUtil.Line(10, 10, 40, 40) }));
+            await Task.Run(() => s.Save(snap, checkDisk: true));
+            Assert.True(s.HasUnsavedChanges);
+            s.Save(s.CaptureForSave()!, checkDisk: true);
+            Assert.False(s.HasUnsavedChanges);
+            Assert.False(s.ChangedOnDisk());
+        }
+        using var other = NativeWrite.Pdf.Documents.PdfDocument.Open(path);
+        Assert.Single(AnnotationEditor.List(other, 0), a => a.Subtype == NativeWrite.Pdf.Pdfium.Native.AnnotInk);
+        Assert.Single(AnnotationEditor.List(other, 1), a => a.Subtype == NativeWrite.Pdf.Pdfium.Native.AnnotInk);
+    }
+
+    [Fact]
+    public void Autosave_NeverOverwritesAVersionChangedElsewhere()
+    {
+        // OneDrive brings in a newer copy from another computer while the PDF is open here.
+        var path = Path.Combine(TestUtil.TempDir(), "synced.pdf");
+        File.Copy(MakePdf(), path);
+        using var s = PdfSession.Open(path);
+        new UndoManager(s.Layer).Execute(new ReplaceContentCommand("ink", s.Layer.Pages[0], addStrokes: new[] { TestUtil.Line(20, 20, 90, 30) }));
+        var otherDevice = File.ReadAllBytes(path).Concat(new byte[] { (byte)'\n' }).ToArray();
+        File.WriteAllBytes(path, otherDevice);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        Assert.True(s.ChangedOnDisk());
+        Assert.Throws<PdfChangedOnDiskException>(() => s.Save(s.CaptureForSave()!, checkDisk: true));
+        Assert.Equal(otherDevice, File.ReadAllBytes(path)); // untouched
+        Assert.True(s.HasUnsavedChanges);
+
+        // The user chose "Replace".
+        s.AcceptDiskVersion();
+        s.Save(s.CaptureForSave()!, checkDisk: true);
+        Assert.False(s.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void Autosave_WaitsWhileStoredInkIsBeingLifted()
+    {
+        var path = Path.Combine(TestUtil.TempDir(), "lift.pdf");
+        using (var s = PdfSession.Open(MakePdf()))
+        {
+            new UndoManager(s.Layer).Execute(new ReplaceContentCommand("ink", s.Layer.Pages[0], addStrokes: new[] { TestUtil.Line(20, 20, 90, 30) }));
+            s.Save(path);
+        }
+        using var re = PdfSession.Open(path);
+        var snapBefore = re.CaptureForSave()!;
+        var strokes = re.TakeStoredInk(0)!;             // render thread lifts page 1's ink…
+        Assert.Null(re.CaptureForSave());               // …so nothing may be saved until the UI adopts it
+        Assert.Throws<PdfSaveRetryException>(() => re.Save(snapBefore)); // an older snapshot would drop that ink
+        re.AdoptStoredInk(re.Layer.Pages[0], strokes);
+        re.Save(re.CaptureForSave()!);
+        using var other = NativeWrite.Pdf.Documents.PdfDocument.Open(path);
+        Assert.Single(AnnotationEditor.List(other, 0), a => a.Subtype == NativeWrite.Pdf.Pdfium.Native.AnnotInk);
+    }
+
+    [Fact]
+    public void ReadOnlyPdf_IsNotSavedInPlace()
+    {
+        var path = Path.Combine(TestUtil.TempDir(), "readonly.pdf");
+        File.Copy(MakePdf(), path);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            using var s = PdfSession.Open(path);
+            Assert.False(s.CanSaveInPlace);
+        }
+        finally { File.SetAttributes(path, FileAttributes.Normal); }
+    }
+
+    [Fact]
     public void RotatedPages_KeepInkWhereItWasDrawn()
     {
         var src = MakePdf();

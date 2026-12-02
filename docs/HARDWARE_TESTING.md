@@ -110,6 +110,9 @@ Enable **Settings → Show performance overlay** (or `Ctrl+Shift+F12`) during te
 - [ ] Save → open the same file in Edge and Acrobat Reader: ink visible and printable; reopen in NativeWrite: ink editable (erase/lasso).
 - [ ] Highlight / underline / strike-through selected text; visible in Edge/Acrobat.
 - [ ] Password-protected PDF prompts; wrong password re-prompts.
+- [ ] Autosave: open a worksheet in OneDrive, write, wait for *Saved to PDF*, close without being asked; on a second PC the synced PDF shows the ink (Edge and NativeWrite).
+- [ ] Autosave conflict: edit the same OneDrive PDF on PC 2 while open on PC 1, then write on PC 1 → "changed somewhere else" dialog; *Keep both* creates a dated copy; *Replace* overwrites.
+- [ ] Read-only PDF (or a protected folder): status says read-only, nothing is written, *Save as…* works.
 - [ ] PDF with JavaScript (e.g. alert on open) does nothing; link to https asks before opening; `/Launch` action ignored.
 - [ ] Print to a real printer and to "Microsoft Print to PDF": sizes correct, ink included.
 - [ ] Two PDFs open in two windows; capture while a PDF is open opens a new annotation window and leaves the PDF untouched.

@@ -93,6 +93,8 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
         _canvas.Controller.ToolChanged += () => _toolbar.Refresh();
         _canvas.Controller.Undo.StateChanged += () => { _toolbar.Refresh(); RefreshSaveState(); };
         session.Layer.Changed += _ => RefreshSaveState();
+        _autosave = new PdfAutoSaver(session, DispatcherQueue, shell.Prefs.AutoSavePdfs);
+        _autosave.StatusChanged += OnSaveStatus;
 
         // ---- Header ----
         _header = new Grid { Height = profile.HeaderHeight, Background = new SolidColorBrush(Theme.Surface), Padding = new Thickness(4, 0, 0, 0) };
@@ -106,8 +108,11 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
         title.Margin = new Thickness(8, 0, 12, 0);
         title.MaxWidth = 420;
         ToolTipService.SetToolTip(title, session.Path);
-        SetColumn(title, 1);
-        _header.Children.Add(title);
+        _saveStatus = Theme.Text("", 12, color: Theme.TextSecondary);
+        _saveStatus.VerticalAlignment = VerticalAlignment.Center;
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { title, _saveStatus } };
+        SetColumn(titleRow, 1);
+        _header.Children.Add(titleRow);
         var drag = new Border { Background = new SolidColorBrush(Colors.Transparent) };
         SetColumn(drag, 2);
         _header.Children.Add(drag);
@@ -218,6 +223,7 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
         BuildThumbnails();
         // Page sizes of huge files arrive progressively; refresh the layout when they are complete.
         _ = WatchPageSizesAsync();
+        OnSaveStatus();
     }
 
     public DocumentKind Kind => DocumentKind.Pdf;
@@ -227,7 +233,85 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
     internal PdfSession Session => _session;
     internal InkCanvasHost Canvas => _canvas;
 
-    private void RefreshSaveState() => _saveButton.IsEnabled = _session.HasUnsavedChanges;
+    private readonly PdfAutoSaver _autosave;
+    private TextBlock _saveStatus = null!;
+    private bool _conflictShown;
+
+    private void RefreshSaveState()
+    {
+        _saveButton.IsEnabled = _session.HasUnsavedChanges;
+        _autosave?.NotifyChanged();
+    }
+
+    /// <summary>"Saved to PDF" / "Saving…" next to the title, and the choice when another device changed the file.</summary>
+    private void OnSaveStatus()
+    {
+        _saveStatus.Text = _autosave.Status switch
+        {
+            PdfSaveStatus.Saved => "Saved to PDF",
+            PdfSaveStatus.Pending or PdfSaveStatus.Saving => "Saving…",
+            PdfSaveStatus.ReadOnly => "Read-only — changes not saved",
+            PdfSaveStatus.Conflict => "Changed elsewhere — not saved",
+            PdfSaveStatus.Failed => "Couldn't save — retrying",
+            _ => "",
+        };
+        ToolTipService.SetToolTip(_saveStatus, _autosave.Detail);
+        _saveButton.IsEnabled = _session.HasUnsavedChanges;
+        if (_autosave.Status == PdfSaveStatus.Conflict && !_conflictShown) { _conflictShown = true; _ = ResolveConflictAsync(); }
+        if (_autosave.Status == PdfSaveStatus.ReadOnly && _session.HasUnsavedChanges && !_readOnlyToastShown)
+        {
+            _readOnlyToastShown = true;
+            Toast(_autosave.Detail ?? "This PDF is read-only. Use Save as… to keep your changes.");
+        }
+    }
+
+    private bool _readOnlyToastShown;
+
+    /// <summary>
+    /// The PDF was changed outside NativeWrite while open here — typically OneDrive bringing in a
+    /// version saved on another computer. Never overwrite it silently.
+    /// </summary>
+    private async Task ResolveConflictAsync()
+    {
+        var name = System.IO.Path.GetFileName(_session.Path);
+        var d = new ContentDialog
+        {
+            Title = "This PDF changed somewhere else",
+            Content = $"“{name}” was updated outside NativeWrite while you had it open — for example on another computer through OneDrive.\n\n" +
+                      "Keep both: your handwriting is saved as a separate copy next to it, and you carry on in that copy.\n" +
+                      "Replace: your version overwrites the other one.",
+            PrimaryButtonText = "Keep both", SecondaryButtonText = "Replace", CloseButtonText = "Decide later",
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot,
+        };
+        ContentDialogResult r;
+        try { r = await d.ShowAsync(); } catch { _conflictShown = false; return; }
+        if (r == ContentDialogResult.Primary) await KeepBothAsync();
+        else if (r == ContentDialogResult.Secondary) { await _autosave.OverwriteAsync(); _conflictShown = false; }
+        else _conflictShown = false; // asked again on the next change
+    }
+
+    private async Task KeepBothAsync()
+    {
+        var src = _session.Path!;
+        var dir = System.IO.Path.GetDirectoryName(src)!;
+        var baseName = System.IO.Path.GetFileNameWithoutExtension(src) + $" (NativeWrite {DateTime.Now:yyyy-MM-dd HHmm})";
+        var target = System.IO.Path.Combine(dir, baseName + ".pdf");
+        for (int i = 2; File.Exists(target); i++) target = System.IO.Path.Combine(dir, $"{baseName} ({i}).pdf");
+        try
+        {
+            await Task.Run(() => _session.Save(target));
+            _session.AcceptDiskVersion();
+            _conflictShown = false;
+            _autosave.Reset();
+            Toast($"Saved as {System.IO.Path.GetFileName(target)}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Keep-both save failed", ex);
+            _conflictShown = false;
+            await Message("Couldn't save a copy", ex.Message + "\nTry Save as… to choose another folder.");
+        }
+    }
 
     private async Task WatchPageSizesAsync()
     {
@@ -570,9 +654,13 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
         if (path is null) return false;
         try
         {
-            await Task.Run(() => _session.Save(path));
+            var snap = _session.CaptureForSave();
+            if (snap is null) { await Task.Delay(300); snap = _session.CaptureForSave(); }
+            if (snap is null) throw new PdfSaveRetryException();
+            await Task.Run(() => _session.Save(snap, path));
+            _autosave.Reset();
             RefreshSaveState();
-            Toast("Saved");
+            if (_autosave.Status != PdfSaveStatus.Saved || saveAs) Toast("Saved");
             return true;
         }
         catch (Exception ex)
@@ -595,7 +683,12 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
         Menus.Add(m, "Save an annotated copy…", Glyphs.Copy, async () =>
         {
             var p = await Pickers.PickSaveAsync(_shell.Hwnd, _session.Title + " (annotated)", "PDF document", ".pdf");
-            if (p is not null) { await Task.Run(() => _session.Save(p, becomeDocumentPath: false)); Toast("Annotated copy saved"); }
+            if (p is null) return;
+            var snap = _session.CaptureForSave();
+            if (snap is null) { await Task.Delay(300); snap = _session.CaptureForSave(); }
+            if (snap is null) { Toast("Still loading ink — try again in a moment."); return; }
+            await Task.Run(() => _session.Save(snap, p, becomeDocumentPath: false));
+            Toast("Annotated copy saved");
         });
         Menus.Add(m, "Export flattened PDF…", Glyphs.Pdf, async () =>
         {
@@ -784,6 +877,17 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
     public async Task<bool> ConfirmCloseAsync()
     {
         if (!_session.HasUnsavedChanges) return true;
+        // Autosave on: finish writing the last strokes into the PDF and close without asking.
+        if (_autosave.Enabled && _autosave.Status is not (PdfSaveStatus.ReadOnly or PdfSaveStatus.Conflict))
+        {
+            for (int i = 0; i < 10 && _session.HasUnsavedChanges; i++)
+            {
+                if (await _autosave.SaveNowAsync()) return true;
+                if (_autosave.Status is PdfSaveStatus.ReadOnly or PdfSaveStatus.Conflict or PdfSaveStatus.Failed) break;
+                await Task.Delay(200);
+            }
+            if (!_session.HasUnsavedChanges) return true;
+        }
         var d = new ContentDialog
         {
             Title = "Save changes to this PDF?", Content = "Your handwriting and highlights are saved into the PDF as standard annotations.",
@@ -800,6 +904,7 @@ public sealed class PdfView : Grid, IDocumentView, IExternalTool
         _searchCts?.Cancel();
         _selectionPopup.IsOpen = false;
         _tools.ClosePanels();
+        _autosave.Dispose();
         _backgrounds.Dispose();
         _session.Dispose();
         return ValueTask.CompletedTask;
