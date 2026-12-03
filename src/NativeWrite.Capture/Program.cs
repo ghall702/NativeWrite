@@ -32,6 +32,16 @@ public static class Program
         using var mutex = new Mutex(true, $@"Local\NativeWrite.Capture.Tray.{Environment.UserName}", out bool firstTray);
         nint trayWindow = FindWindow(TrayHost.WindowClass, null);
 
+        if (args.Contains("--munch-preview"))
+        {
+            // Settings' "Preview": chomp the current screen without saving or delivering anything.
+            Thread.Sleep(350); // let the Settings click settle
+            var img = CaptureEngine.Capture(CaptureMode.CurrentDisplay, GetForegroundWindow());
+            var pr = LoadPreferences();
+            if (img is not null) MunchOverlay.Play(img, pr.MunchColor, pr.MunchSound);
+            return 0;
+        }
+
         if (floating is not null)
         {
             bool on = floating.Equals("on", StringComparison.OrdinalIgnoreCase);
@@ -88,8 +98,16 @@ public static class Program
         catch (Exception ex) { Trace("Capture failed: " + ex); return; }
         if (img is null) return; // cancelled region selection
         Trace($"Captured {mode} {img.Width}x{img.Height} in {sw.ElapsedMilliseconds} ms");
-        var path = CaptureEngine.SaveToInbox(img);
-        Deliver(path, img);
+        var prefs = LoadPreferences();
+        if (MunchOverlay.ShouldPlay(prefs))
+        {
+            // NativeWrite gets the screenshot while the monster chomps (it opens underneath the
+            // topmost, non-activating muncher and is revealed as it fades): no added latency.
+            var deliver = Task.Run(() => { var p = CaptureEngine.SaveToInbox(img); Deliver(p, img); });
+            MunchOverlay.Play(img, prefs.MunchColor, prefs.MunchSound);
+            deliver.Wait();
+        }
+        else Deliver(CaptureEngine.SaveToInbox(img), img);
         Trace($"Delivered after {sw.ElapsedMilliseconds} ms");
     }
 
@@ -101,6 +119,8 @@ public static class Program
         try { using (FloatingButton.HiddenForCapture()) img = CaptureEngine.Capture(mode, preferredWindow); }
         catch (Exception ex) { Trace("Capture failed: " + ex); return; }
         if (img is null) return;
+        var prefs = LoadPreferences();
+        if (MunchOverlay.ShouldPlay(prefs)) MunchOverlay.Play(img, prefs.MunchColor, prefs.MunchSound);
         try
         {
             if (toClipboard) Trace(CaptureEngine.CopyToClipboard(img, owner) ? "Copied capture to clipboard" : "Clipboard unavailable");

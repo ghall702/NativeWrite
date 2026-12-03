@@ -181,6 +181,38 @@ public sealed class SettingsView : Grid
         floating.Toggled += (_, _) => ShellIntegration.SetFloatingCaptureButton(floating.IsOn);
         cap.Children.Add(floating);
         cap.Children.Add(Note("Tap the button to capture the screen (the button never appears in the screenshot). Drag it anywhere; right-click or press and hold with the pen for more options."));
+        // ---- Screenshot muncher ----
+        var munch = new ToggleSwitch { Header = "Screenshot muncher — a little monster chomps the screen when you take a screenshot", IsOn = _p.MunchAnimation };
+        var munchSound = new ToggleSwitch { Header = "Munch sound", IsOn = _p.MunchSound };
+        var munchColors = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var swatches = new List<(ColorSwatch Swatch, NativeWrite.Core.Capture.MunchColor Color)>();
+        foreach (var mc in Enum.GetValues<NativeWrite.Core.Capture.MunchColor>())
+        {
+            var col = NativeWrite.Core.Capture.Munch.Palette(mc).Body;
+            var sw = new ColorSwatch(col.ToColor(), $"{mc} monster", 40) { IsSelected = _p.MunchColor == mc };
+            var c = mc;
+            sw.Click += (_, _) =>
+            {
+                _p.MunchColor = c;
+                foreach (var (s2, c2) in swatches) s2.IsSelected = c2 == c;
+                Changed();
+            };
+            swatches.Add((sw, mc));
+            munchColors.Children.Add(sw);
+        }
+        var preview = new Button { Content = "Preview" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(preview, "Preview the screenshot muncher");
+        preview.Click += (_, _) => { _shell.SavePreferences(); ShellIntegration.PreviewMuncher(); };
+        munchColors.Children.Add(preview);
+        void MunchEnabled() { munchSound.IsEnabled = munch.IsOn; munchColors.Opacity = munch.IsOn ? 1 : 0.5; }
+        munch.Toggled += (_, _) => { _p.MunchAnimation = munch.IsOn; MunchEnabled(); Changed(); };
+        munchSound.Toggled += (_, _) => { _p.MunchSound = munchSound.IsOn; Changed(); };
+        MunchEnabled();
+        cap.Children.Add(munch);
+        cap.Children.Add(Theme.Text("Monster colour", 14));
+        cap.Children.Add(munchColors);
+        cap.Children.Add(munchSound);
+        cap.Children.Add(Note("The monster appears after the screenshot is taken, so it's never in your screenshot. It's skipped when Windows animations are turned off."));
         cap.Children.Add(Note("Tip: pin \"NativeWrite Capture\" from the Start menu to your taskbar — one click captures your screen and opens it ready to write on. Captures stay on this computer."));
 
         // ---- Accessibility & performance ----

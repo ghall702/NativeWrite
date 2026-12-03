@@ -6,7 +6,8 @@ using static NativeWrite.Capture.Native;
 
 namespace NativeWrite.Capture;
 
-internal sealed record CapturedImage(byte[] Bgra, int Width, int Height, int Dpi, CaptureMode Mode);
+/// <summary>A capture in physical pixels; X/Y = its top-left on the virtual screen.</summary>
+internal sealed record CapturedImage(byte[] Bgra, int Width, int Height, int Dpi, CaptureMode Mode, int X = 0, int Y = 0);
 
 /// <summary>
 /// Captures screen content with GDI BitBlt from the DWM-composed desktop. The process is
@@ -72,7 +73,7 @@ internal static unsafe class CaptureEngine
         }
         if (rect.Width <= 0 || rect.Height <= 0) return null;
         var bmp = Grab(rect);
-        return new CapturedImage(bmp, rect.Width, rect.Height, Dpi(monitor), mode);
+        return new CapturedImage(bmp, rect.Width, rect.Height, Dpi(monitor), mode, rect.Left, rect.Top);
     }
 
     public static RECT VirtualScreen() => new()
@@ -121,7 +122,7 @@ internal static unsafe class CaptureEngine
         var dst = new byte[r.Width * r.Height * 4];
         for (int y = 0; y < r.Height; y++)
             Buffer.BlockCopy(src, ((y0 + y) * sw + x0) * 4, dst, y * r.Width * 4, r.Width * 4);
-        return new CapturedImage(dst, r.Width, r.Height, dpi, mode);
+        return new CapturedImage(dst, r.Width, r.Height, dpi, mode, r.Left, r.Top);
     }
 
     /// <summary>Encodes to PNG in the per-user inbox. Returns the file path.</summary>

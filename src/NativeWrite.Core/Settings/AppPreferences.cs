@@ -54,6 +54,10 @@ public sealed class AppPreferences
     public ScreenshotDestination ScreenshotDestination { get; set; } = ScreenshotDestination.NewNote;
     public ScreenshotLayout ScreenshotLayout { get; set; } = ScreenshotLayout.FitToA4;
     public CaptureMode DefaultCaptureMode { get; set; } = CaptureMode.CurrentDisplay;
+    /// <summary>Play the screenshot muncher after a capture (taskbar, tray, floating button).</summary>
+    public bool MunchAnimation { get; set; }
+    public bool MunchSound { get; set; } = true;
+    public NativeWrite.Core.Capture.MunchColor MunchColor { get; set; } = NativeWrite.Core.Capture.MunchColor.Blue;
     /// <summary>Global hotkey, e.g. "Ctrl+Alt+S".</summary>
     public string CaptureHotkey { get; set; } = "Ctrl+Alt+S";
     public bool StartCaptureWithWindows { get; set; }

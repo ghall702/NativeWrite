@@ -25,6 +25,13 @@ internal static class ShellIntegration
         catch (Exception ex) { Services.Log.Error("Autostart registration failed", ex); }
     }
 
+    /// <summary>Plays the screenshot muncher once over the current screen (nothing is saved).</summary>
+    public static void PreviewMuncher()
+    {
+        try { Process.Start(new ProcessStartInfo(CaptureExePath, "--munch-preview") { UseShellExecute = false }); }
+        catch (Exception ex) { Services.Log.Error("Could not start NativeWrite Capture", ex); }
+    }
+
     /// <summary>Shows or hides the floating capture button (starts the tray companion if needed).</summary>
     public static void SetFloatingCaptureButton(bool on)
     {

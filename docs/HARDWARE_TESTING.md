@@ -74,6 +74,11 @@ Enable **Settings → Show performance overlay** (or `Ctrl+Shift+F12`) during te
 - [ ] PowerPoint full-screen slide show: the button stays on top; tapping it captures the slide without ending the show's keyboard focus; the button is not in the screenshot.
 - [ ] Mixed-DPI monitors: dragging the button to the other display resizes it crisply.
 
+## 7b. Screenshot muncher
+- [ ] Settings › Screenshot muncher on: taskbar, tray, floating button and hotkey captures play the chomp (~1 s) with sound; NativeWrite opens underneath with the screenshot.
+- [ ] The monster is never in the screenshot; each of the 5 colours looks right (Preview button).
+- [ ] Smooth on a Surface Go 2 (no visible stutter); skipped when Windows animation effects are off; sound off works.
+
 ## 8. Crash recovery
 - [ ] While writing, kill `NativeWrite.exe` in Task Manager; relaunch → same note reopens with
       "recovered" notice; at most the last ~2 s of ink missing.

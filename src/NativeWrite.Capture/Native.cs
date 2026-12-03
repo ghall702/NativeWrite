@@ -151,6 +151,19 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool EnumWindows(delegate* unmanaged<nint, nint, int> cb, nint lparam);
     [LibraryImport("dwmapi.dll")] public static partial int DwmFlush();
 
+    // Screenshot muncher overlay.
+    public const uint LWA_ALPHA = 2, SND_ASYNC = 0x1, SND_NODEFAULT = 0x2, SND_MEMORY = 0x4, PM_REMOVE = 1;
+    public const int COLORONCOLOR = 3, HALFTONE = 4, SPI_GETCLIENTAREAANIMATION = 0x1042;
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    [LibraryImport("user32.dll")] public static partial int FillRect(nint hdc, in RECT r, nint brush);
+    [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool PeekMessage(out MSG msg, nint hwnd, uint min, uint max, uint remove);
+    [LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SystemParametersInfo(int action, uint param, out int value, uint winIni);
+    [LibraryImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool StretchBlt(nint dst, int x, int y, int w, int h, nint src, int sx, int sy, int sw, int sh, uint rop);
+    [LibraryImport("gdi32.dll")] public static partial int SetStretchBltMode(nint hdc, int mode);
+    [LibraryImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetBrushOrgEx(nint hdc, int x, int y, nint prev);
+    [LibraryImport("msimg32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool AlphaBlend(nint dst, int x, int y, int w, int h, nint src, int sx, int sy, int sw, int sh, BLENDFUNCTION blend);
+    [LibraryImport("winmm.dll", EntryPoint = "PlaySoundW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool PlaySound(nint sound, nint module, uint flags);
+
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")] public static partial nint GetModuleHandle(nint name);
 
     public static string ClassName(nint hwnd)
