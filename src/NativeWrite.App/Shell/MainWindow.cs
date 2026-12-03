@@ -169,8 +169,26 @@ public sealed class MainWindow : Window, IShell
         }
     }
 
-    public async Task OpenPdfAsync(string path, string? password = null)
+    public async Task OpenPdfAsync(string path, string? password = null, bool modeChosen = false)
     {
+        if (!modeChosen)
+        {
+            // Edit the PDF itself, or keep it as an untouched master and annotate a copy?
+            var mode = Prefs.PdfModeFor(path);
+            if (mode == PdfOpenMode.Ask)
+            {
+                var (choice, remember) = await AskPdfModeAsync(path);
+                if (choice == PdfOpenMode.Ask) return; // cancelled: stay where we are
+                mode = choice;
+                if (remember) { Prefs.RememberPdfMode(path, mode); SavePreferences(); }
+            }
+            if (mode == PdfOpenMode.WorkOnCopy)
+            {
+                var copy = await MakePdfCopyAsync(path);
+                if (copy is null) return;
+                path = copy;
+            }
+        }
         if (!await CloseSessionAsync()) return;
         var sw = Stopwatch.StartNew();
         try
@@ -185,13 +203,72 @@ public sealed class MainWindow : Window, IShell
         catch (NativeWrite.Pdf.Documents.PdfPasswordRequiredException ex)
         {
             var pw = await AskPasswordAsync(Path.GetFileName(path), ex.WrongPassword);
-            if (pw is not null) await OpenPdfAsync(path, pw); else await ShowLibraryAsync();
+            if (pw is not null) await OpenPdfAsync(path, pw, modeChosen: true); else await ShowLibraryAsync();
         }
         catch (Exception ex)
         {
             Log.Error($"Could not open PDF {path}", ex);
             await ShowLibraryAsync();
             await ShowMessageAsync("Couldn't open this PDF", $"{Path.GetFileName(path)} could not be opened. It may be damaged or use an unsupported format.\n\n{ex.Message}");
+        }
+    }
+
+    /// <summary>"Edit this PDF" / "Work on a copy" (Ask = cancelled), and whether to remember it for this file.</summary>
+    private async Task<(PdfOpenMode Mode, bool Remember)> AskPdfModeAsync(string path)
+    {
+        bool readOnly;
+        try { readOnly = new FileInfo(path).IsReadOnly; } catch { readOnly = false; }
+        var text = Theme.Text(readOnly
+            ? "This PDF is read-only, so changes can't be saved into it. Work on a copy to keep your handwriting."
+            : "Edit this PDF: your handwriting is saved into this file (and syncs, e.g. through OneDrive).\nWork on a copy: the original stays untouched — perfect for a master worksheet.", 14);
+        text.TextWrapping = TextWrapping.Wrap;
+        var remember = new CheckBox { Content = "Remember for this PDF" };
+        var d = new ContentDialog
+        {
+            Title = $"Open “{Path.GetFileName(path)}”",
+            Content = new StackPanel { Spacing = 14, Children = { text, remember } },
+            PrimaryButtonText = "Edit this PDF", SecondaryButtonText = "Work on a copy", CloseButtonText = "Cancel",
+            DefaultButton = readOnly ? ContentDialogButton.Secondary : ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = !readOnly, XamlRoot = _root.XamlRoot,
+        };
+        var r = await d.ShowAsync();
+        var mode = r switch { ContentDialogResult.Primary => PdfOpenMode.EditOriginal, ContentDialogResult.Secondary => PdfOpenMode.WorkOnCopy, _ => PdfOpenMode.Ask };
+        return (mode, remember.IsChecked == true && mode != PdfOpenMode.Ask);
+    }
+
+    /// <summary>Copies a PDF to annotate (next to it; NativeWrite's library if that folder can't be written).</summary>
+    private async Task<string?> MakePdfCopyAsync(string original)
+    {
+        try
+        {
+            var copy = await Task.Run(() =>
+            {
+                string Try(string? folder)
+                {
+                    var target = AppPreferences.PdfCopyPath(original, DateTime.Now, File.Exists, folder);
+                    File.Copy(original, target);
+                    File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
+                    return target;
+                }
+                try { return Try(null); }
+                catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+                {
+                    var fallback = Path.Combine(Library.Root, "PDF copies");
+                    Directory.CreateDirectory(fallback);
+                    return Try(fallback);
+                }
+            });
+            // Reopening the copy later should just edit it.
+            Prefs.RememberPdfMode(copy, PdfOpenMode.EditOriginal);
+            SavePreferences();
+            Log.Info($"Working on a copy: {copy}");
+            return copy;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Copying the PDF failed", ex);
+            await ShowMessageAsync("Couldn't make a copy", ex.Message);
+            return null;
         }
     }
 

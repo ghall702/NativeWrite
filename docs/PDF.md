@@ -20,6 +20,10 @@ A fast PDF viewer and annotator built on PDFium. Its core comes from PDFStudio
   raw samples so NativeWrite can edit the ink losslessly when it reopens the file. *Save*, *Save as*, *Save annotated
   copy*, *Export flattened PDF* (ink burnt into page content), *Export pages as PNG*, *Convert to
   notebook*, *Print* (Windows print dialog, GDI rendering via PDFium).
+- **Edit or copy on open**: opening a PDF asks *Edit this PDF* (changes go into the file) or
+  *Work on a copy* (a dated copy next to it, e.g. "Worksheet (copy 3 Dec 2026).pdf"; the master is
+  never touched). "Remember for this PDF" makes a master always open as a copy; copies NativeWrite
+  made reopen for editing. Default and remembered choices: Settings › PDFs and presentations.
 - **Automatic saving into the PDF** (Settings › PDFs and presentations, on by default): about
   1.5 s after you stop writing (at most 8 s while writing continuously) the ink and highlights are
   written into the PDF file itself — background thread, atomic replace, retries while OneDrive or

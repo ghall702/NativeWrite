@@ -10,6 +10,12 @@ namespace NativeWrite.Core.Settings;
 public sealed record DocumentViewMemory(string Path, int PageIndex, float Zoom, float OffsetX, float OffsetY);
 public sealed record RecentDocument(string Path, DocumentKind Kind, DateTime OpenedUtc);
 
+/// <summary>What opening a PDF does: ask, write into the PDF itself, or annotate a copy (keeps a master PDF untouched).</summary>
+public enum PdfOpenMode { Ask = 0, EditOriginal = 1, WorkOnCopy = 2 }
+
+/// <summary>A remembered "open this PDF as …" choice for one file.</summary>
+public sealed record PdfOpenChoice(string Path, PdfOpenMode Mode);
+
 public sealed record ToolState(ArgbColor Color, float WidthMm, float Opacity);
 
 public enum ScreenshotDestination { NewNote = 0, CurrentNote = 1 }
@@ -77,6 +83,36 @@ public sealed class AppPreferences
 
     /// <summary>Show the handwriting toolbar when opening PDFs (pen writes either way).</summary>
     public bool PdfToolbarVisible { get; set; } = true;
+    /// <summary>When opening a PDF without a remembered choice.</summary>
+    public PdfOpenMode PdfOpenDefault { get; set; } = PdfOpenMode.Ask;
+    /// <summary>Per-file choices ("remember for this PDF"; copies NativeWrite made are remembered as Edit).</summary>
+    public List<PdfOpenChoice> PdfOpenChoices { get; set; } = new();
+
+    /// <summary>The mode to use for <paramref name="path"/>: its remembered choice, else the default.</summary>
+    public PdfOpenMode PdfModeFor(string path) =>
+        PdfOpenChoices.FirstOrDefault(c => string.Equals(c.Path, path, StringComparison.OrdinalIgnoreCase))?.Mode ?? PdfOpenDefault;
+
+    public void RememberPdfMode(string path, PdfOpenMode mode)
+    {
+        PdfOpenChoices.RemoveAll(c => string.Equals(c.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (mode != PdfOpenMode.Ask) PdfOpenChoices.Insert(0, new PdfOpenChoice(path, mode));
+        if (PdfOpenChoices.Count > 500) PdfOpenChoices.RemoveRange(500, PdfOpenChoices.Count - 500);
+    }
+
+    /// <summary>
+    /// Where "Work on a copy" puts the copy: next to the original (so OneDrive syncs it too),
+    /// named "Worksheet (copy 3 Dec 2026).pdf", numbered if that name is taken.
+    /// </summary>
+    public static string PdfCopyPath(string original, DateTime now, Func<string, bool> exists, string? folder = null)
+    {
+        var dir = folder ?? System.IO.Path.GetDirectoryName(original) ?? ".";
+        var stem = System.IO.Path.GetFileNameWithoutExtension(original);
+        var baseName = $"{stem} (copy {now.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)})";
+        var candidate = System.IO.Path.Combine(dir, baseName + ".pdf");
+        for (int i = 2; exists(candidate); i++) candidate = System.IO.Path.Combine(dir, $"{baseName} ({i}).pdf");
+        return candidate;
+    }
+
     /// <summary>Write handwriting and highlights into the PDF file itself shortly after each change.</summary>
     public bool AutoSavePdfs { get; set; } = true;
     /// <summary>Last page/zoom per external document (PDF, presentation), most recent first.</summary>

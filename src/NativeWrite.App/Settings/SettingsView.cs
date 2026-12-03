@@ -126,6 +126,17 @@ public sealed class SettingsView : Grid
         makeDefault.Click += async (_, _) => await FileAssociations.OpenDefaultAppsSettingsAsync();
         docs.Children.Add(makeDefault);
         docs.Children.Add(Note("This opens Windows Settings › Default apps › NativeWrite. Choose NativeWrite for .pdf there (and for .pptx if you like)."));
+        var openMode = new ComboBox
+        {
+            Header = "When I open a PDF", MinWidth = 320,
+            Items = { "Ask me each time", "Edit the PDF itself", "Work on a copy (keep the original untouched)" },
+            SelectedIndex = (int)_p.PdfOpenDefault,
+        };
+        openMode.SelectionChanged += (_, _) => { _p.PdfOpenDefault = (PdfOpenMode)Math.Max(0, openMode.SelectedIndex); Changed(); };
+        docs.Children.Add(openMode);
+        var forget = new Button { Content = $"Forget remembered PDF choices" };
+        forget.Click += (_, _) => { _p.PdfOpenChoices.Clear(); Changed(); forget.Content = "Forgotten ✓"; };
+        docs.Children.Add(forget);
         var autoPdf = new ToggleSwitch { Header = "Save my handwriting into the PDF automatically (the file itself updates — great for OneDrive)", IsOn = _p.AutoSavePdfs };
         autoPdf.Toggled += (_, _) => { _p.AutoSavePdfs = autoPdf.IsOn; Changed(); };
         docs.Children.Add(autoPdf);
