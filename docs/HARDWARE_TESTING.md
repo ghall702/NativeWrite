@@ -79,6 +79,13 @@ Enable **Settings → Show performance overlay** (or `Ctrl+Shift+F12`) during te
 - [ ] The monster is never in the screenshot; each of the 5 colours looks right (Preview button).
 - [ ] Smooth on a Surface Go 2 (no visible stutter); skipped when Windows animation effects are off; sound off works.
 
+## 7c. In-app updates
+- [ ] With an older version installed, opening NativeWrite asks "Update available" a few seconds after start.
+- [ ] *Update now*: open documents are saved/closed, the download shows progress, the installer runs silently and NativeWrite reopens on the newer version with the last note.
+- [ ] *Skip this version* stops asking for that version; Settings › About › *Check for updates now* still offers it.
+- [ ] All-users install: Windows asks for permission; update completes.
+- [ ] Offline: no message at start-up; *Check now* reports it couldn't reach GitHub.
+
 ## 8. Crash recovery
 - [ ] While writing, kill `NativeWrite.exe` in Task Manager; relaunch → same note reopens with
       "recovered" notice; at most the last ~2 s of ink missing.

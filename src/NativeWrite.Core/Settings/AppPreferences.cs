@@ -69,6 +69,12 @@ public sealed class AppPreferences
 
     public string? LastOpenNotePath { get; set; }
 
+    /// <summary>Look for a newer NativeWrite release on GitHub when the app starts (at most twice a day).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheckUtc { get; set; }
+    /// <summary>A release tag the user chose to skip ("Skip this version").</summary>
+    public string? SkippedUpdate { get; set; }
+
     /// <summary>Show the handwriting toolbar when opening PDFs (pen writes either way).</summary>
     public bool PdfToolbarVisible { get; set; } = true;
     /// <summary>Write handwriting and highlights into the PDF file itself shortly after each change.</summary>

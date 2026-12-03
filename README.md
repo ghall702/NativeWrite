@@ -127,7 +127,7 @@ Every successful Windows build publishes one:
 | **Intel or AMD** PC, older Surface devices (e.g. Surface Go 2) | `NativeWrite-<version>-x64-setup.exe` |
 | No installer, just unzip and run | `NativeWrite-<version>-<arch>-portable.zip` |
 
-Installs per-user without admin rights. Not yet code-signed, so SmartScreen may ask you to confirm.
+Installs per-user without admin rights. From 0.1.15 on, NativeWrite checks for new versions when it opens and asks before updating itself. Not yet code-signed, so SmartScreen may ask you to confirm.
 Uninstalling never touches your notes.
 
 **PDFs and presentations:** NativeWrite appears in *Open with*. To make it your PDF viewer,

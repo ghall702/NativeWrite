@@ -114,7 +114,15 @@ Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueNa
 [Run]
 Filename: "{app}\NativeWriteCapture.exe"; Parameters: "--tray"; Flags: nowait runasoriginaluser; Tasks: captureautostart
 Filename: "{app}\NativeWrite.exe"; Description: "Launch NativeWrite"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; In-app updates run the installer silently with /RELAUNCH=1: start NativeWrite again afterwards.
+Filename: "{app}\NativeWrite.exe"; Flags: nowait runasoriginaluser; Check: ShouldRelaunch
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM NativeWriteCapture.exe /F"; Flags: runhidden; RunOnceId: "StopCapture"
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM NativeWrite.exe /F"; Flags: runhidden; RunOnceId: "StopApp"
+
+[Code]
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

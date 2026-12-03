@@ -128,6 +128,7 @@ public sealed class MainWindow : Window, IShell
             return;
         }
         await ContinueLaunchAsync(launch, recovered);
+        _ = Updater.CheckOnStartupAsync(this);
     }
 
     private async Task ContinueLaunchAsync(LaunchRequest launch, bool recovered)
@@ -262,6 +263,15 @@ public sealed class MainWindow : Window, IShell
     internal EditorView? CurrentEditor => _editor;
 
     /// <summary>Closes the open document (asking to save PDFs/presentations). False = the user cancelled.</summary>
+    /// <summary>Before installing an update: close the open document (saving / asking as usual).</summary>
+    internal async Task<bool> CloseDocumentForUpdateAsync()
+    {
+        var note = _session?.Path;
+        if (!await CloseSessionAsync()) return false;
+        if (!_secondary) Prefs.LastOpenNotePath = note; // reopen it after the update
+        return true;
+    }
+
     private async Task<bool> CloseSessionAsync()
     {
         if (_document is { } doc)

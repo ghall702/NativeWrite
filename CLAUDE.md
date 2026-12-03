@@ -98,6 +98,11 @@ real Windows build, x64 and ARM64, and produces installers.
     Autosave writes the open PDF in place (`PdfAutoSaver`): snapshot on the UI thread
     (`CaptureForSave`), write off-thread holding the PDFium gate for write→save→detach, never while
     stored ink is in flight, never over a file changed on disk since open/last save (ask: keep both / replace).
+17. **Updates are asked for, verified and silent.** `Updater` checks `releases/latest` (public GitHub
+    API) after start-up, asks (Update now / Later / Skip this version), closes documents normally,
+    downloads the arch-specific setup, verifies the asset's published SHA-256 and runs it with
+    `/SILENT … /RELAUNCH=1` (installer `[Code] ShouldRelaunch`). Release parsing/decisions live in
+    `Core/Updates` (tested). Portable copies are sent to the release page instead.
 16. **File associations by registration only** (ProgIDs, OpenWithProgids, Capabilities,
     RegisteredApplications); the default choice is the user's, via `ms-settings:defaultapps`.
 

@@ -231,6 +231,13 @@ public sealed class SettingsView : Grid
 
         // ---- About ----
         var about = Section(body, "About");
+        var updates = new ToggleSwitch { Header = "Check for updates when NativeWrite opens", IsOn = _p.CheckForUpdates };
+        updates.Toggled += (_, _) => { _p.CheckForUpdates = updates.IsOn; Changed(); };
+        about.Children.Add(updates);
+        var checkNow = new Button { Content = "Check for updates now" };
+        checkNow.Click += async (_, _) => { checkNow.IsEnabled = false; try { await Updater.CheckNowAsync(_shell); } finally { checkNow.IsEnabled = true; } };
+        about.Children.Add(checkNow);
+        about.Children.Add(Note("Updates come from NativeWrite's GitHub releases. You're always asked first; your notes are saved before installing, and the download is checked against GitHub's published checksum."));
         about.Children.Add(Note($"NativeWrite {NoteFile.AppVersion} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · note format v{NoteFile.FormatVersion}"));
         about.Children.Add(Note($"Device settings and logs: {AppPaths.AppData}"));
 
