@@ -77,8 +77,8 @@ public sealed class PdfSession : IDisposable
     public PdfDocument Document { get; }
     /// <summary>Ink layer; page i corresponds to PDF page i.</summary>
     public NoteDocument Layer { get; }
-    public string? Path => Document.FilePath;
-    public string Title => Document.DisplayName;
+    public string? Path => SaveTarget;
+    public string Title => _copyTarget is { } c ? System.IO.Path.GetFileNameWithoutExtension(c) : Document.DisplayName;
     public bool HasUnsavedChanges => InkSignature() != _savedInk || Document.IsDirty;
     public TimeSpan OpenTime { get; private set; }
 
@@ -260,7 +260,7 @@ public sealed class PdfSession : IDisposable
     /// </summary>
     public void Save(PdfSaveSnapshot snap, string? path = null, bool becomeDocumentPath = true, bool checkDisk = false)
     {
-        path ??= Document.FilePath ?? throw new InvalidOperationException("Choose where to save the PDF.");
+        path ??= SaveTarget ?? throw new InvalidOperationException("Choose where to save the PDF.");
         using var g = PdfiumGate.Enter(GatePriority.Background);
         lock (_inkLock) if (_inkVersion != snap.InkVersion || _inkInFlight.Count > 0) throw new PdfSaveRetryException();
         if (checkDisk && ChangedOnDisk()) throw new PdfChangedOnDiskException(path);
@@ -284,7 +284,45 @@ public sealed class PdfSession : IDisposable
         {
             _savedInk = snap.Signature;
             _diskStamp = Stamp(path);
+            if (string.Equals(path, _copyTarget, StringComparison.OrdinalIgnoreCase)) _copyTarget = null;
         }
+    }
+
+    // ---- Working on a copy ---------------------------------------------------------------------
+
+    private string? _copyTarget;
+
+    /// <summary>Where saves go: the copy being worked on, else the PDF itself.</summary>
+    public string? SaveTarget => _copyTarget ?? Document.FilePath;
+
+    /// <summary>True while saves are redirected to a copy that may not exist on disk yet.</summary>
+    public bool IsCopyPending => _copyTarget is not null;
+
+    /// <summary>
+    /// Work on a copy: from now on every save goes to <paramref name="copyPath"/>, never the
+    /// original. Instant — the copy file itself is written by <see cref="WriteCopy"/> (background).
+    /// </summary>
+    public void RedirectSavesTo(string copyPath)
+    {
+        _copyTarget = copyPath;
+        _diskStamp = null;
+    }
+
+    /// <summary>
+    /// Creates the copy file (a byte copy of the original) unless a save already created it.
+    /// Holds the PDFium gate so it can't interleave with an autosave of the same file.
+    /// </summary>
+    public void WriteCopy()
+    {
+        using var g = PdfiumGate.Enter(GatePriority.Background);
+        var target = _copyTarget;
+        var source = Document.FilePath;
+        if (target is null || source is null || File.Exists(target)) return;
+        var tmp = target + ".nwtmp";
+        File.Copy(source, tmp, overwrite: true);
+        File.SetAttributes(tmp, File.GetAttributes(tmp) & ~FileAttributes.ReadOnly);
+        File.Move(tmp, target);
+        _diskStamp = Stamp(target);
     }
 
     // ---- Changes made outside NativeWrite (OneDrive sync, another app) ----------------------------
@@ -300,21 +338,23 @@ public sealed class PdfSession : IDisposable
     /// <summary>True when the file on disk is no longer the version NativeWrite opened or last saved.</summary>
     public bool ChangedOnDisk()
     {
-        if (Document.FilePath is null || _diskStamp is null) return false;
-        var now = Stamp(Document.FilePath);
+        var target = SaveTarget;
+        if (target is null || _diskStamp is null) return false;
+        var now = Stamp(target);
         return now is null || now != _diskStamp;
     }
 
     /// <summary>Accept the file on disk as it is now (e.g. after the user chose to overwrite it).</summary>
-    public void AcceptDiskVersion() => _diskStamp = Stamp(Document.FilePath);
+    public void AcceptDiskVersion() => _diskStamp = Stamp(SaveTarget);
 
     /// <summary>False when the PDF can't be written in place (read-only file or folder, no path).</summary>
     public bool CanSaveInPlace
     {
         get
         {
-            var p = Document.FilePath;
+            var p = SaveTarget;
             if (p is null) return false;
+            if (_copyTarget is not null && !File.Exists(p)) return true; // the copy is being created
             try { return File.Exists(p) && !new FileInfo(p).IsReadOnly; } catch { return false; }
         }
     }

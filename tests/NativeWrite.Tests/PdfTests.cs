@@ -170,6 +170,29 @@ public class PdfTests
     }
 
     [Fact]
+    public void WorkOnACopy_NeverTouchesTheMaster()
+    {
+        var dir = TestUtil.TempDir();
+        var master = Path.Combine(dir, "Master.pdf");
+        File.Copy(MakePdf(), master);
+        var before = File.ReadAllBytes(master);
+        var copy = Path.Combine(dir, "Master (copy).pdf");
+        using (var s = PdfSession.Open(master))
+        {
+            s.RedirectSavesTo(copy);                                   // instant: before the copy exists
+            Assert.True(s.CanSaveInPlace);
+            Assert.Equal("Master (copy)", s.Title);
+            new UndoManager(s.Layer).Execute(new ReplaceContentCommand("ink", s.Layer.Pages[0], addStrokes: new[] { TestUtil.Line(20, 20, 90, 30) }));
+            s.Save(s.CaptureForSave()!, checkDisk: true);              // an autosave racing ahead of the copy
+            s.WriteCopy();                                             // then the background copy: must not clobber it
+            Assert.Equal(copy, s.Path);
+        }
+        Assert.Equal(before, File.ReadAllBytes(master));
+        using var other = NativeWrite.Pdf.Documents.PdfDocument.Open(copy);
+        Assert.Single(AnnotationEditor.List(other, 0), a => a.Subtype == NativeWrite.Pdf.Pdfium.Native.AnnotInk);
+    }
+
+    [Fact]
     public void ReadOnlyPdf_IsNotSavedInPlace()
     {
         var path = Path.Combine(TestUtil.TempDir(), "readonly.pdf");
