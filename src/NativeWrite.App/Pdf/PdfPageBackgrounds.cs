@@ -175,7 +175,7 @@ public sealed class PdfPageBackgrounds : IPageBackgroundProvider, IDisposable
             {
                 var strokes = _session.TakeStoredInk(index);
                 if (strokes is { Count: > 0 })
-                    _ui.TryEnqueue(() => _session.AdoptStoredInk(page, strokes));
+                    _ui.TryEnqueue(() => _session.AdoptStoredInk(page, strokes)); // also releases the save hold
             }
             catch (Exception ex) { Services.Log.Error("Reading saved ink failed", ex); }
         });

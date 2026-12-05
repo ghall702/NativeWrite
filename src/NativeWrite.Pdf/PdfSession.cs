@@ -133,10 +133,13 @@ public sealed class PdfSession : IDisposable
         lock (_inkLock)
         {
             if (!_inkLoaded.Add(key)) return null;
-            _inkInFlight.Add(BackgroundKey(key));
             _inkVersion++;
         }
-        return InkAnnotationStore.Detach(Document, index);
+        var strokes = InkAnnotationStore.Detach(Document, index);
+        // Only pages that actually had ink wait for AdoptStoredInk; a page without ink is done.
+        // (Still inside the gate, so no save can run between the detach and this mark.)
+        if (strokes.Count > 0) lock (_inkLock) _inkInFlight.Add(BackgroundKey(key));
+        return strokes;
     }
 
     private readonly HashSet<string> _inkInFlight = new();

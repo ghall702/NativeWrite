@@ -78,10 +78,10 @@ internal static class Updater
         var d = new ContentDialog
         {
             Title = "Update available", Content = text, PrimaryButtonText = "Update now", SecondaryButtonText = "Skip this version",
-            CloseButtonText = "Later", DefaultButton = ContentDialogButton.Primary, XamlRoot = window.XamlRoot,
+            CloseButtonText = "Later", DefaultButton = ContentDialogButton.Primary,
         };
         ContentDialogResult r;
-        try { r = await d.ShowAsync(); } catch { return; } // another dialog is open; ask next time
+        try { r = await window.ShowDialogAsync(d); } catch (Exception ex) { Log.Error("Update dialog failed", ex); return; }
         if (r == ContentDialogResult.Secondary) { window.Prefs.SkippedUpdate = release.Tag; window.SavePreferences(); return; }
         if (r != ContentDialogResult.Primary) return;
         await UpdateAsync(window, release);
@@ -109,10 +109,10 @@ internal static class Updater
         var progress = new ContentDialog
         {
             Title = "Updating NativeWrite", Content = new StackPanel { Spacing = 12, Children = { status, bar } },
-            CloseButtonText = "Cancel", XamlRoot = window.XamlRoot,
+            CloseButtonText = "Cancel",
         };
         progress.CloseButtonClick += (_, _) => cts.Cancel();
-        _ = progress.ShowAsync();
+        _ = window.ShowDialogAsync(progress);
 
         string file;
         try

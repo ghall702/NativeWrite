@@ -44,6 +44,7 @@ public sealed class MainWindow : Window, IShell
         _content = new Border();
         _root = new Grid { Background = new SolidColorBrush(Theme.Surface), RequestedTheme = ElementTheme.Light };
         _root.Children.Add(_content);
+        _root.Loaded += (_, _) => _rootLoaded.TrySetResult();
         Content = _root;
 
         try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "NativeWrite.ico")); } catch { }
@@ -60,6 +61,27 @@ public sealed class MainWindow : Window, IShell
         Activated += FirstActivated;
 
         _ = StartAsync(launch);
+    }
+
+    private readonly TaskCompletionSource _rootLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly SemaphoreSlim _dialogGate = new(1, 1);
+
+    /// <summary>
+    /// Shows a dialog once this window is on screen, one at a time. (Windows allows only one
+    /// ContentDialog per window and none before the window has a XamlRoot; showing one too early —
+    /// e.g. the "edit or copy?" question while a window opened from Explorer is still starting, or
+    /// while the update offer is up — threw and left a blank window.)
+    /// </summary>
+    public async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dialog)
+    {
+        await _rootLoaded.Task;
+        await _dialogGate.WaitAsync();
+        try
+        {
+            dialog.XamlRoot = _root.XamlRoot;
+            return await dialog.ShowAsync();
+        }
+        finally { _dialogGate.Release(); }
     }
 
     public AppPreferences Prefs => AppServices.Prefs;
@@ -111,6 +133,18 @@ public sealed class MainWindow : Window, IShell
     }
 
     private async Task StartAsync(LaunchRequest launch)
+    {
+        try { await StartCoreAsync(launch); }
+        catch (Exception ex)
+        {
+            // Whatever went wrong, never leave an empty window: show the library and say why.
+            Log.Error("Start-up failed", ex);
+            try { await ShowLibraryAsync(); } catch (Exception ex2) { Log.Error("Showing the library failed", ex2); }
+            await ShowMessageAsync("Something went wrong", $"NativeWrite couldn't open that.\n\n{ex.Message}");
+        }
+    }
+
+    private async Task StartCoreAsync(LaunchRequest launch)
     {
         if (_secondary)
         {
@@ -264,9 +298,9 @@ public sealed class MainWindow : Window, IShell
             Content = new StackPanel { Spacing = 14, Children = { text, remember } },
             PrimaryButtonText = "Edit this PDF", SecondaryButtonText = "Work on a copy", CloseButtonText = "Cancel",
             DefaultButton = readOnly ? ContentDialogButton.Secondary : ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = !readOnly, XamlRoot = _root.XamlRoot,
+            IsPrimaryButtonEnabled = !readOnly,
         };
-        var r = await d.ShowAsync();
+        var r = await ShowDialogAsync(d);
         var mode = r switch { ContentDialogResult.Primary => PdfOpenMode.EditOriginal, ContentDialogResult.Secondary => PdfOpenMode.WorkOnCopy, _ => PdfOpenMode.Ask };
         return (mode, remember.IsChecked == true && mode != PdfOpenMode.Ask);
     }
@@ -274,8 +308,8 @@ public sealed class MainWindow : Window, IShell
     private async Task<string?> AskPasswordAsync(string name, bool wrong)
     {
         var box = new PasswordBox { Header = wrong ? "That password is incorrect. Try again:" : "Password" };
-        var d = new ContentDialog { Title = $"“{name}” is protected", Content = box, PrimaryButtonText = "Open", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = _root.XamlRoot };
-        return await d.ShowAsync() == ContentDialogResult.Primary ? box.Password : null;
+        var d = new ContentDialog { Title = $"“{name}” is protected", Content = box, PrimaryButtonText = "Open", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
+        return await ShowDialogAsync(d) == ContentDialogResult.Primary ? box.Password : null;
     }
 
     public async Task OpenPresentationAsync(string? path)
@@ -432,8 +466,8 @@ public sealed class MainWindow : Window, IShell
     public async Task ShowMessageAsync(string title, string message)
     {
         if (_root.XamlRoot is null) return;
-        var d = new ContentDialog { Title = title, Content = message, CloseButtonText = "OK", XamlRoot = _root.XamlRoot };
-        try { await d.ShowAsync(); } catch { }
+        var d = new ContentDialog { Title = title, Content = message, CloseButtonText = "OK" };
+        try { await ShowDialogAsync(d); } catch (Exception ex) { Log.Error("Message dialog failed", ex); }
     }
 
     // ---- Shutdown --------------------------------------------------------------------------

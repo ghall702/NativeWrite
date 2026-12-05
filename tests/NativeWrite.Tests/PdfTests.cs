@@ -193,6 +193,32 @@ public class PdfTests
     }
 
     [Fact]
+    public void ViewingPagesWithoutStoredInk_NeverBlocksSaving()
+    {
+        // Regression: every page shown was marked "ink loading" even when it had no saved ink,
+        // so autosave waited forever and Save failed — changes never reached the PDF.
+        var path = Path.Combine(TestUtil.TempDir(), "plain.pdf");
+        File.Copy(MakePdf(), path);
+        using (var s = PdfSession.Open(path))
+        {
+            Assert.Empty(s.TakeStoredInk(0)!);   // the renderer looks at page 1: nothing stored
+            Assert.Empty(s.TakeStoredInk(1)!);
+            new UndoManager(s.Layer).Execute(new ReplaceContentCommand("ink", s.Layer.Pages[0], addStrokes: new[] { TestUtil.Line(20, 20, 90, 30) }));
+            var snap = s.CaptureForSave();
+            Assert.NotNull(snap);
+            s.Save(snap!, checkDisk: true);
+            Assert.False(s.HasUnsavedChanges);
+        }
+        using (var re = PdfSession.Open(path))
+        {
+            var strokes = re.TakeStoredInk(0)!;   // reopened: the ink comes back
+            Assert.Single(strokes);
+            re.AdoptStoredInk(re.Layer.Pages[0], strokes);
+            Assert.NotNull(re.CaptureForSave());
+        }
+    }
+
+    [Fact]
     public void ReadOnlyPdf_IsNotSavedInPlace()
     {
         var path = Path.Combine(TestUtil.TempDir(), "readonly.pdf");
