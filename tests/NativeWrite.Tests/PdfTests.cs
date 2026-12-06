@@ -80,6 +80,8 @@ public class PdfTests
         using (var other = NativeWrite.Pdf.Documents.PdfDocument.Open(saved))
         {
             var ink = AnnotationEditor.List(other, 0).Single(a => a.Subtype == NativeWrite.Pdf.Pdfium.Native.AnnotInk);
+            Assert.Equal("", ink.Contents);   // no note → no comment bubble in Edge/Acrobat/Preview
+            Assert.Equal("", ink.Author);
             const float k = 72f / 25.4f;
             Assert.InRange(ink.Rect.Left, 30 * k - 4, 30 * k + 2);
             Assert.InRange(ink.Rect.Top, (297 - 40) * k - 2, (297 - 40) * k + 4); // y flips: PDF origin is bottom-left

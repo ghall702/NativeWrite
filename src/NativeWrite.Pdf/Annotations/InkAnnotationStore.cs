@@ -144,8 +144,8 @@ public static unsafe class InkAnnotationStore
         }
 
         SetString(a, "NM", s.Id.ToString());
-        SetString(a, "T", Editing.AnnotationEditor.DefaultAuthor);
-        SetString(a, "Contents", "Handwriting (NativeWrite)");
+        // No /Contents or /T: viewers (Edge, Acrobat, Preview) show a comment bubble for
+        // annotations that carry a note, which cluttered every stroke. Plain ink only.
         SetString(a, RawKey, Convert.ToBase64String(PageCodec.Encode(new[] { s }, Array.Empty<NativeWrite.Core.Document.ImageObject>())));
     }
 
