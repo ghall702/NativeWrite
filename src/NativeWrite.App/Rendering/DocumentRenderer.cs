@@ -85,7 +85,10 @@ internal sealed class DocumentRenderer : IDisposable
             float bucket = Bucket(screenPxPerMm);
             float cap = MaxCacheDimension / MathF.Max(page.Size.Width, page.Size.Height);
             bool live = Backgrounds?.IsLive(page) == true;
-            bool vectorMode = bucket > cap * 1.05f || hidden || live;
+            // PDF pages above the whole-page bitmap limit must be drawn per visible region (sharp tiles);
+            // the 5 % slack is only for our own pages, which rasterise fine slightly past the cap.
+            bool external = page.ExternalBackground is not null && Backgrounds is not null;
+            bool vectorMode = bucket > cap * (external ? 1f : 1.05f) || hidden || live;
 
             if (vectorMode)
             {
